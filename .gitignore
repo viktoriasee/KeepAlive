@@ -19,3 +19,5 @@ local.properties
 
 app/fDroid/
 app/googlePlay/
+# output of scripts/hw-test.sh
+hw-results/

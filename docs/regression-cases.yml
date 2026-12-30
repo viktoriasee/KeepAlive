@@ -1,0 +1,387 @@
+# Every recorded problem and the test that pins it down.
+#
+# level:    U = JVM unit test (Robolectric), I = instrumented test on an emulator in CI,
+#           H = hardware test on a real phone, see release-checklist.md
+# coverage: covered  - a test in CI checks the expected behaviour
+#           partial  - the decision is tested, the effect on a real phone is not
+#           none     - nothing in CI checks it
+#           hardware - only a phone can answer it
+#           n/a      - context, tooling or discarded
+#
+# The tests were matched by their names and class comments at e806449 (1.5.3 plus
+# #259). They were not run for this mapping, and none of them was checked against
+# the build that showed the defect.
+#
+# Unit tests live in app/src/test, instrumented tests in app/src/androidTest.
+
+cases:
+  - id: SND-01
+    symptom: The pre-warning is a single sound that is easily missed
+    level: [U, H]
+    coverage: partial
+    tests:
+      - AreYouThereRepostTest > the repost keeps the sound repeating and the prompt ongoing
+      - AreYouThereAlarmTest > the service plays the sound until it is stopped
+    hardware: release-checklist.md, Sound
+
+  - id: SND-02
+    symptom: No sound and no vibration in silent mode
+    level: [U, H]
+    coverage: partial
+    tests:
+      - AreYouThereAlarmTest > it rings in silent mode
+      - AreYouThereAlarmTest > with the setting off silent mode is left to the notification
+      - SettingsActivityTest > the alarm sounds in silent mode by default
+    hardware: release-checklist.md, Sound
+
+  - id: SND-03
+    symptom: With a headset the phone only vibrated or the headset stayed silent
+    level: [H]
+    coverage: hardware
+    tests: []
+    hardware: release-checklist.md, Sound
+
+  - id: SND-04
+    symptom: With a headset the alarm plays on the speaker only and restarts irregularly
+    level: [I, H]
+    coverage: none
+    tests: []
+    note: >
+      No test names the speaker or the second player. main at e806449 still starts
+      a second player on the speaker (AlarmSound.alsoOnSpeaker); the fix of the test
+      build of 30 Dec 2026 is not in this tree. An emulator has no second output, so
+      a test in CI needs the choice of players to be a function that a unit test can
+      call. Until then scripts/hw-test.sh record counts the players on a phone.
+    hardware: release-checklist.md, Sound
+
+  - id: SND-05
+    symptom: A notification from another app ends the repeating sound
+    level: [I, H]
+    coverage: none
+    tests: []
+    note: >
+      Follows from playing on the alarm stream from a service, which no test asserts
+      against real Android. Candidate for an instrumented test: start the alarm, post
+      a notification, assert AreYouThereAlarm.isPlaying.
+    hardware: release-checklist.md, Stopping the alarm
+
+  - id: SND-06
+    symptom: Fallback to the notification sound when alarms are muted or not permitted
+    level: [U, H]
+    coverage: partial
+    tests:
+      - AreYouThereAlarmTest > not with alarms turned all the way down
+      - AreYouThereAlarmTest > without the alarm the notification makes the sound as before
+      - AreYouThereAlarmTest > a refused start leaves the sound to the notification and tries again in seconds
+      - AreYouThereAlarmTest > an alarm that never comes up hands the sound back to the notification
+    note: Whether the user is warned about a silent fallback is undecided.
+    hardware: release-checklist.md, Sound
+
+  - id: SND-07
+    symptom: Do Not Disturb, unknown whether the alarm gets through
+    level: [U, H]
+    coverage: none
+    tests: []
+    note: The code does not read the Do Not Disturb state. Behaviour to be decided.
+    hardware: release-checklist.md, Tier 3
+
+  - id: SND-08
+    symptom: The notification sound comes first and the alarm takes over seconds later
+    level: [H]
+    coverage: partial
+    tests:
+      - AreYouThereAlarmTest > with the app's alarm the notification makes no sound of its own
+      - AreYouThereAlarmTest > the timer starts the alarm that was refused and swaps the notification
+    hardware: release-checklist.md, Tier 3
+
+  - id: SND-09
+    symptom: Hearing aids
+    level: []
+    coverage: n/a
+    tests: []
+    note: Known gap, no device.
+
+  - id: STP-01
+    symptom: A volume key silences the sound while the prompt and countdown stay
+    level: [I, H]
+    coverage: none
+    tests: []
+    note: Candidate for an instrumented test, as SND-05, with a volume key event.
+    hardware: release-checklist.md, Stopping the alarm
+
+  - id: STP-02
+    symptom: Pulling down the quick settings stops the sound
+    level: [I, H]
+    coverage: none
+    tests: []
+    note: Candidate for an instrumented test, as SND-05, with the shade opened by UI Automator.
+    hardware: release-checklist.md, Stopping the alarm
+
+  - id: STP-03
+    symptom: Unlocking only counted as an answer when the waiting time expired
+    level: [U, H]
+    coverage: covered
+    tests:
+      - AreYouThereUnlockTest > an unlock answers the prompt at once, without waiting for the timer
+      - AreYouThereUnlockTest > an unlock after the prompt went up answers it
+      - AreYouThereUnlockTest > the screen coming on without an unlock does not answer it
+    hardware: release-checklist.md, Stopping the alarm
+
+  - id: STP-04
+    symptom: With apps to monitor set, unlocking does not count
+    level: [U, H]
+    coverage: covered
+    tests:
+      - AreYouThereUnlockTest > with apps to monitor an unlock does not answer it
+      - AreYouThereUnlockTest > with apps to monitor an unlock does not answer it at once either
+    hardware: release-checklist.md, Stopping the alarm
+
+  - id: CAL-01
+    symptom: A call during the pre-warning cannot be answered and the prompt is lost
+    level: [I, H]
+    coverage: partial
+    tests:
+      - AreYouThereCallPauseTest > a call in progress takes the whole prompt down
+      - AreYouThereCallPauseTest > the prompt comes back after the call
+      - AreYouThereCallPauseTest > a ringing call is given a moment before the prompt steps aside
+    note: Unit tests with a faked call state. No instrumented test places a call.
+    hardware: release-checklist.md, Phone calls
+
+  - id: CAL-02
+    symptom: With Fossify Phone the call stays behind the unlock prompt
+    level: [H]
+    coverage: hardware
+    tests: []
+    note: Open. Depends on the phone app and the lock screen.
+    hardware: release-checklist.md, Phone calls
+
+  - id: CAL-03
+    symptom: After unlocking during a call the prompt covers the hang-up button
+    level: [I, H]
+    coverage: partial
+    tests:
+      - AreYouThereCallPauseTest > the overlay is not shown while the prompt is paused
+      - AreYouThereCallPauseTest > the full-screen prompt closes itself while the prompt is paused
+      - AreYouThereUnlockTest > an unlock during a call answers the prompt instead of bringing it back
+    hardware: release-checklist.md, Phone calls
+
+  - id: CAL-04
+    symptom: The advice to tap "I'm OK" first is impractical
+    level: []
+    coverage: n/a
+    tests: []
+
+  - id: CAL-05
+    symptom: A call in the last five minutes before the alert leaves the prompt up
+    level: [H]
+    coverage: partial
+    tests:
+      - AreYouThereCallPauseTest > the prompt does not step aside when the alert is minutes away
+      - AreYouThereCallPauseTest > a paused prompt comes back during the call when the alert gets close
+    hardware: release-checklist.md, Tier 3
+
+  - id: PST-01
+    symptom: After the alert only a normal notification is shown
+    level: [I, H]
+    coverage: none
+    tests: []
+    note: Open, to be decided by the maintainer (#183).
+    hardware: release-checklist.md, After the waiting time
+
+  - id: SET-01
+    symptom: The permission requests do not follow one another
+    level: [I, H]
+    coverage: partial
+    tests:
+      - MainActivityTest > Grant Permissions shows one request at a time
+      - MainActivityTest > the next request follows when the user comes back from a refused one
+      - MainActivityTest > cancelling a request moves on to the next one
+    note: Unit tests with Robolectric; the system dialogs are only seen on a phone.
+    hardware: release-checklist.md, Setup
+
+  - id: SET-02
+    symptom: The SMS permission is only requested after the first pre-warning
+    level: [I, H]
+    coverage: partial
+    tests:
+      - SettingsActivityTest > adding a contact without the SMS permission asks for it
+      - SettingsActivityTest > turning monitoring on without the SMS permission asks for it
+      - SmsPermissionMissingTest > enabled SMS contact without the permission is missing it
+    hardware: release-checklist.md, Setup
+
+  - id: SET-03
+    symptom: The request to disable battery optimisation comes late or not at all
+    level: [I, H]
+    coverage: none
+    tests: []
+    note: MainActivity reads isIgnoringBatteryOptimizations; no test covers when it asks.
+    hardware: release-checklist.md, Setup
+
+  - id: SET-04
+    symptom: A sideloaded app cannot get SMS and usage access until restricted settings are allowed
+    level: [H]
+    coverage: hardware
+    tests: []
+    note: The code has no handling of restricted settings. scripts/hw-test.sh doctor reports the app-op.
+    hardware: release-checklist.md, Setup
+
+  - id: SET-05
+    symptom: Revoking SMS after setup goes unnoticed
+    level: [I, H]
+    coverage: covered
+    tests:
+      - AlarmReceiverTest > revoked SMS permission with enabled contact posts a notification
+      - AlarmReceiverTest > revoked SMS permission notifies at most once per day
+      - FirstPermanentlyDeniedPermissionTest > denied without rationale is permanently denied
+
+  - id: CON-01
+    symptom: A second SMS contact is missing in the Settings list and cannot be removed
+    level: [I]
+    coverage: none
+    tests: []
+    note: >
+      SettingsActivityTest checks that the contact form scrolls, not the list. The
+      fix of the test build of 30 Dec 2026 is not in this tree. Candidate for an
+      instrumented test with three contacts at a large font scale.
+    hardware: release-checklist.md, Setup
+
+  - id: CON-02
+    symptom: Unknown whether additional contacts receive the alert SMS
+    level: [H]
+    coverage: partial
+    tests:
+      - AlertMessageSenderTest > every contact is texted
+      - AlertSmsRetryTest > a contact who got the text is not texted again
+      - ContactLabelTest > recipient list joins enabled contacts and skips disabled or empty ones
+    hardware: release-checklist.md, After the waiting time
+
+  - id: UI-01
+    symptom: In landscape the prompt is cut off and the button is nearly unreachable
+    level: [I]
+    coverage: covered
+    tests:
+      - AreYouThereActivityTest > landscape hides the logo and app name so the button fits
+      - AreYouThereActivityTest > the prompt can scroll so the button is never cut off
+
+  - id: UI-02
+    symptom: One string for singular and plural under the SMS test
+    level: [U]
+    coverage: partial
+    tests:
+      - LocaleStringParityTest > locales contain no keys missing from master
+    note: The parity test reads plurals; whether it checks the quantity forms per language is to be confirmed.
+
+  - id: UI-03
+    symptom: The hours field validates after every key press
+    level: [I]
+    coverage: covered
+    tests:
+      - SettingsActivityTest > typing a short value on the way to a valid one shows no warning
+      - SettingsActivityTest > saving a too short hours value keeps the dialog open with the limit in hours
+
+  - id: UI-04
+    symptom: Limits given in minutes and days for a field in hours
+    level: [U]
+    coverage: covered
+    tests:
+      - TimeInputValidationTest > 0_17 is the smallest hours value accepted, as the message says
+      - TimeInputValidationTest > the hours field gets its limits in hours
+      - TimeInputValidationTest > the minutes field gets its limits in minutes
+
+  - id: UI-05
+    symptom: The "I'm OK" label is the smallest text and the button is red
+    level: [I]
+    coverage: none
+    tests: []
+    note: Open design question.
+
+  - id: SYS-01
+    symptom: Reboot during the idle time, unknown whether the prompt appears before the first unlock
+    level: [H]
+    coverage: partial
+    tests:
+      - DoAlertCheckTest > direct boot periodic due shows notification and schedules final alarm
+      - BootBroadcastReceiverTest > LOCKED_BOOT_COMPLETED while still locked runs doAlertCheck with saved stage
+      - BootFlowInstrumentedTest > bootCompletedWithPendingDirectBootFlagAcknowledges
+    note: The receiver is driven with simulated boot intents. A real reboot is only tested by hand.
+    hardware: release-checklist.md, Reboot
+
+  - id: SYS-02
+    symptom: Network outage at the time of the alert
+    level: [H]
+    coverage: partial
+    tests:
+      - AlertSmsRetryTest > a text that failed is sent again and then left alone
+      - AlertSmsRetryTest > it is retried until it goes through
+      - AlertSmsRetryTest > retries end a day after the alert
+    note: The retry of #259 is unit-tested with faked send results. Airplane mode and no service are not told apart.
+    hardware: release-checklist.md, After the waiting time
+
+  - id: SYS-03
+    symptom: Notification cooldown ruled out as a cause
+    level: []
+    coverage: n/a
+    tests: []
+
+  - id: SYS-04
+    symptom: adb waits while GrapheneOS is locked
+    level: []
+    coverage: n/a
+    tests: []
+    note: Tooling. release-checklist.md, Common setup.
+
+  - id: SYS-05
+    symptom: A test build installs next to the normal app and sends real alerts
+    level: []
+    coverage: n/a
+    tests: []
+    note: Tooling. release-checklist.md, Common setup.
+
+  - id: SYS-06
+    symptom: Test error with a wrong number
+    level: []
+    coverage: n/a
+    tests: []
+
+  - id: KEEP-01
+    symptom: The prompt appears over the lock screen
+    level: [U, H]
+    coverage: partial
+    tests:
+      - FullScreenIntentNotificationTest > no full-screen intent when the full-screen prompt setting is off
+      - AreYouThereActivityTest > message extra populates the prompt text
+      - OverlayInstrumentedTest > overlayAppearsAndDismissesWhenPermissionGranted
+    hardware: Seen in every sound case of release-checklist.md.
+
+  - id: KEEP-02
+    symptom: Notice in a secondary user profile, and another profile counts as activity
+    level: [U, H]
+    coverage: covered
+    tests:
+      - ImpairedStatusMessageTest > a secondary user keeps the usual status lines and gets the note beneath them
+      - DoAlertCheckTest > no usage events while another user is using the device counts as activity
+    hardware: release-checklist.md, Tier 3
+
+  - id: KEEP-03
+    symptom: The optional label on an SMS contact works
+    level: [U]
+    coverage: covered
+    tests:
+      - ContactLabelTest > a label survives save and load
+      - SettingsActivityTest > adding a contact with a label saves the label
+
+  - id: KEEP-04
+    symptom: The alarm cannot be stopped by volume keys, taps or notifications
+    level: [I, H]
+    coverage: none
+    tests: []
+    note: See STP-01, STP-02 and SND-05.
+    hardware: release-checklist.md, Stopping the alarm
+
+  - id: KEEP-05
+    symptom: The alarm sound stops when a call arrives
+    level: [U, H]
+    coverage: partial
+    tests:
+      - AreYouThereAlarmTest > a phone call stops the alarm, and the timer looks for it again after the call
+    hardware: release-checklist.md, Phone calls
