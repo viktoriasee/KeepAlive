@@ -428,9 +428,12 @@ def require_monitoring(phone):
         print("       alert has gone out.) Open KeepAlive and switch monitoring on.")
         input("       Press Enter when it is on. ")
         if not monitoring_seems_on(phone):
-            # the script may misread this phone: the tester's eyes decide
-            print("       The script still sees no scheduled check. It goes on because you say")
-            print("       monitoring is on. If no pre-warning comes, this is the reason to look at.")
+            # the script may misread this phone, so the tester can overrule it, in words
+            print("       The script still sees no scheduled check, so it does not start the test.")
+            print("       If KeepAlive's main screen clearly shows monitoring as on, the script is")
+            print("       misreading this phone: type 'on' to go ahead, and report it.")
+            if input("       Type 'on', or press Enter to stop: ").strip().lower() != "on":
+                raise Failure("monitoring is off in KeepAlive. Switch it on and start the case again.")
     due = next_check(phone)
     if due:
         minutes = (due - datetime.now()).total_seconds() / 60
