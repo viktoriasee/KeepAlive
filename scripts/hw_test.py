@@ -650,13 +650,29 @@ def record_into(phone, args, directory):
 # A case is a list of steps. The script does what it can and tells the tester what
 # is left to do by hand:
 #   ("do", text)            the tester does it and presses Enter
-#   ("ask", text)           the tester answers; the answer is saved as the result
+#   ("ask", text)           a yes/no question; the answer is saved as the result
+#   ("ask", text, choices)  a question with its own answers to pick from
+#   ("ask", text, TEXT)     a question answered in the tester's own words
 #   ("set", what, value)    as the set command
 #   ("lock",)  ("wait",)    lock the phone, wait for the prompt
 #   ("record", seconds)     as the record command
 #   ("poke", what)          as the poke command
 #   ("show",)               print the prompt and the alarm service
 #   ("snapshot",)           save the dumps
+
+TEXT = "text"
+YES_NO = ("yes", "no")
+SWITCH = ("on", "off", "greyed out, shown as on", "greyed out, shown as off", "there is no such switch")
+IN_FRONT = (
+    "the call screen, caller clearly visible",
+    "the call screen, but blurred or behind something",
+    "the pre-warning",
+    "Android's unlock prompt (PIN or fingerprint)",
+)
+HOW_LOUD = ("not at all", "quiet", "medium", "loud")
+LOUDER = ("louder", "unchanged", "quieter")
+BACK = ("the call screen", "the pre-warning", "Android's unlock prompt", "the lock screen",
+        "the home screen or an app")
 
 SETUP_FIRST = ("do", "Open KeepAlive on the phone and check four things. Nothing to wait for yet.\n"
                "         a) The only SMS contact is a test number, not a real emergency contact.\n"
@@ -677,7 +693,8 @@ CASES = {
         ("ask", "SET-01: did the requests follow one another without a second tap?"),
         ("do", "Add an SMS test contact, before any prompt has appeared."),
         ("ask", "SET-02: was the SMS permission requested when you added the contact?"),
-        ("ask", "SET-04: was a permission blocked until 'Allow restricted settings', and did the app explain it?"),
+        ("ask", "SET-04: was a permission blocked until 'Allow restricted settings'?"),
+        ("ask", "SET-04: if it was blocked, how did you find out what to do?", TEXT),
         ("ask", "SET-03: did the app ask to turn battery optimisation off?"),
         ("do", "Set the check period to 0.17 hours and the waiting time to 10 minutes. Turn monitoring on."),
         ("snapshot",),
@@ -686,7 +703,8 @@ CASES = {
     "SND-02": ("Silent mode, no headset: the alarm rings", [
         SETUP_FIRST, HEADSET_OFF, ("set", "ringer", "silent")] + RING + [
         ("record", 60),
-        ("ask", "Did the speaker ring the whole time, and did the phone vibrate?"),
+        ("ask", "Did the speaker ring the whole time?"),
+        ("ask", "Did the phone vibrate?"),
         ANSWER] + RESTORE),
     "SND-02-OFF": ("Silent mode with 'ring in silent mode' off: no sound", [
         SETUP_FIRST, HEADSET_OFF,
@@ -716,9 +734,12 @@ CASES = {
         SETUP_FIRST, HEADSET_OFF,
         ("do", "On the phone pull the alarm volume slider all the way down."),
         ("show",),
-        ("ask", "Does the slider go to zero? (If 'state' still shows 1, it does not: stop here.)")] + RING + [
+        ("ask", "Does the slider go all the way to zero?",
+         ("yes", "no, it stops above zero (then stop this case with Ctrl+C)"))] + RING + [
         ("record", 30),
-        ("ask", "What did you hear, and did anything warn you that alarms are muted?"),
+        ("ask", "What did you hear?",
+         ("nothing", "one short notification sound", "a notification sound that repeats", "the alarm")),
+        ("ask", "Did anything on the phone warn you that alarms are muted?"),
         ANSWER,
         ("do", "Put the alarm volume back.")]),
     "STP": ("STP-01, STP-02, SND-05: nothing but an answer stops the alarm", [
@@ -747,8 +768,8 @@ CASES = {
         ("do", "Call the test phone now and let it ring. Press Enter as soon as it rings."),
         ("record", 20),
         ("ask", "KEEP-05: did the alarm stop when the call came in?"),
-        ("ask", "CAL-01: is the caller shown clearly, not blurred behind the prompt?"),
-        ("ask", "CAL-02: can you answer without PIN or fingerprint? Which phone app?"),
+        ("ask", "CAL-01: what is in front while it rings?", IN_FRONT),
+        ("ask", "CAL-02: can you answer without PIN or fingerprint?"),
         ("do", "Hang up on both phones."),
         ("record", 30),
         ("ask", "CAL-01: did the prompt and the alarm come back after the call?"),
@@ -759,21 +780,22 @@ CASES = {
     "CAL-02": ("A call with the phone app's full-screen notifications off, then on", [
         SETUP_FIRST, HEADSET_OFF, ("set", "ringer", "normal"),
         ("phoneapp",),
-        ("ask", "a) What is the phone app called on the phone, and which version is it?"),
-        ("ask", "b) The phone app's full-screen notifications switch: on or off?"),
-        ("ask", "c) The phone app's normal notifications switch: on or off?"),
+        ("ask", "a) What is the phone app called on the phone, and which version is it?", TEXT),
+        ("ask", "b) The phone app's full-screen notifications switch:", SWITCH),
+        ("ask", "c) The phone app's normal notifications switch:", SWITCH),
         ("fsi", "off"),
         ("do", "Have a second phone ready to call this one.")] + RING + [
         ("do", "Call the test phone now and let it ring. Press Enter as soon as it rings."),
         ("record", 20),
-        ("ask", "OFF: what is in front? (call screen, the pre-warning, Android's unlock prompt, blurred caller)"),
+        ("ask", "OFF: what is in front while it rings?", IN_FRONT),
         ("ask", "OFF: can you answer the call without PIN or fingerprint?"),
-        ("ask", "OFF: go back once, then once more. What does each back gesture lead to?"),
+        ("ask", "OFF: go back once. Where does it lead?", BACK),
+        ("ask", "OFF: go back once more. Where does it lead?", BACK),
         ("do", "Hang up on both phones. Answer the prompt with 'I'm OK' if it is still up."),
         ("fsi", "on")] + RING + [
         ("do", "Call the test phone now and let it ring. Press Enter as soon as it rings."),
         ("record", 20),
-        ("ask", "ON: what is in front?"),
+        ("ask", "ON: what is in front while it rings?", IN_FRONT),
         ("ask", "ON: can you answer the call without PIN or fingerprint?"),
         ("do", "Hang up on both phones."),
         ("record", 30),
@@ -787,15 +809,17 @@ CASES = {
         ("show",),
         ("record", 30),
         ("ask", "Does the phone's speaker ring while the headset is connected?"),
-        ("ask", "Does the headset play? How loud, roughly (quiet, medium, loud)?"),
+        ("ask", "How loud does the headset play?", HOW_LOUD),
         ("do", "Hold the headset to your ear. The script now turns the ALARM volume up."),
         ("set", "alarm-volume", "7"),
         ("show",),
-        ("ask", "Alarm volume up: did the headset get louder? Did the speaker?"),
+        ("ask", "Alarm volume up: the headset is now", LOUDER),
+        ("ask", "Alarm volume up: the phone's speaker is now", LOUDER),
         ("do", "Keep listening. The script now turns the MEDIA volume up as well."),
         ("set", "media-volume", "25"),
         ("show",),
-        ("ask", "Media volume up: did the headset get louder? Did the speaker?"),
+        ("ask", "Media volume up: the headset is now", LOUDER),
+        ("ask", "Media volume up: the phone's speaker is now", LOUDER),
         ("record", 30),
         ANSWER,
         ("set", "media-volume", "5"),
@@ -805,30 +829,59 @@ CASES = {
         ("do", "Set up two enabled test contacts and one disabled one. Have their phones at hand.")] + RING + [
         ("do", "Do not answer. Wait for the waiting time to run out (10 minutes), then press Enter."),
         ("snapshot",),
-        ("ask", "CON-02: how many alert SMS did each contact get? (Enabled: one each. Disabled: none.)"),
-        ("ask", "PST-01: what does the phone show and play after the alert?"),
+        ("ask", "CON-02: how many alert SMS did the first enabled contact get?", ("none", "one", "more than one")),
+        ("ask", "CON-02: how many did the second enabled contact get?", ("none", "one", "more than one")),
+        ("ask", "CON-02: how many did the disabled contact get?", ("none", "one", "more than one")),
+        ("ask", "PST-01: what does the phone show and play after the alert?", TEXT),
         ("do", "Unlock the phone and turn monitoring on again.")]),
     "SYS-02": ("Airplane mode when the alert is due (needs USB, not Wi-Fi debugging)", [
         SETUP_FIRST] + RING + [
         ("set", "airplane", "on"),
         ("do", "Do not answer. Wait until the waiting time has run out, plus five minutes."),
         ("snapshot",),
-        ("ask", "What does the phone show while it cannot send?"),
+        ("ask", "What does the phone show while it cannot send?", TEXT),
         ("set", "airplane", "off"),
         ("do", "Wait five minutes."),
         ("snapshot",),
-        ("ask", "Did the alert SMS arrive after the network came back, or were you told it failed?"),
+        ("ask", "After the network came back:",
+         ("the alert SMS arrived", "no SMS, but the phone said it failed", "no SMS and no message")),
         ("do", "Unlock the phone and turn monitoring on again.")]),
     "SYS-01": ("Reboot: the prompt before the first unlock", [
         SETUP_FIRST,
         ("do", "Restart the phone by hand. Do NOT unlock it. Leave it for 12 minutes."),
         ("ask", "Did the prompt appear and ring before the first unlock?"),
         ("show",),
-        ("ask", "Did the line above show a state, or did adb not answer before the unlock?"),
+        ("ask", "The line above, read before the unlock:",
+         ("shows the prompt as posted", "shows no prompt", "is empty or an error: adb did not answer")),
         ("do", "Unlock the phone."),
         ("ask", "Was the prompt answered by the unlock, with no alert SMS afterwards?"),
         ("snapshot",)]),
 }
+
+
+def ask(question, choices):
+    """Put a question to the tester and return the answer as text.
+
+    With choices the tester types a number, and may add a note after it. Anything
+    that is not a number is taken as the answer in the tester's own words.
+    """
+    print("YOU: %s" % question)
+    if choices == TEXT:
+        return input("       In your own words: ").strip() or "(no answer)"
+    for number, choice in enumerate(choices, 1):
+        print("         %d = %s" % (number, choice))
+    while True:
+        typed = input("       Type a number (a note may follow it), or your own words: ").strip()
+        if not typed:
+            print("       Please answer, or stop the run with Ctrl+C.")
+            continue
+        match = re.match(r"(\d+)\b[ .:,-]*(.*)", typed)
+        if not match:
+            return typed
+        number, note = int(match.group(1)), match.group(2).strip()
+        if 1 <= number <= len(choices):
+            return choices[number - 1] + (" (%s)" % note if note else "")
+        print("       There is no answer %d." % number)
 
 
 def cmd_cases(phone, args):
@@ -870,8 +923,8 @@ def cmd_run(phone, args):
             print("YOU: %s" % step[1])
             input("       Press Enter when done. ")
         elif kind == "ask":
-            answer = input("YOU: %s\n       Your answer (yes, no, or a note): " % step[1]).strip()
-            answers.append("%s\n  -> %s" % (step[1], answer or "(no answer)"))
+            choices = step[2] if len(step) > 2 else YES_NO
+            answers.append("%s\n  -> %s" % (step[1], ask(step[1], choices)))
         elif kind == "headset":
             wanted = step[1]
             print("YOU: %s" % ("Connect the Bluetooth headset and leave it on the table, connected."
