@@ -104,6 +104,26 @@ def parse_prompt_state(dumpsys_notification, package):
     return PROMPT_NONE
 
 
+def parse_permission(dumpsys_package, permission):
+    match = re.search(r"android\.permission\.%s: granted=(true|false)" % permission, dumpsys_package)
+    if not match:
+        # a permission the app was never asked to use has no line of its own
+        return "NOT granted (never requested)"
+    return "granted" if match.group(1) == "true" else "NOT granted"
+
+
+def parse_appop(appops_get):
+    lines = appops_get.strip().splitlines()
+    first = lines[0].strip() if lines else ""
+    if not first:
+        return "unknown"
+    if first.startswith("No operations"):
+        # nothing was ever set for the app: Android applies its default, which for
+        #  these special accesses normally means off
+        return "never set (Android's default, normally off: check on the phone)"
+    return first
+
+
 def parse_alarm_service(dumpsys_services):
     running = re.search(r"ServiceRecord.*%s" % ALARM_SERVICE, dumpsys_services)
     return "running" if running else "not running"
@@ -214,7 +234,8 @@ class Phone:
         out = self.shell("cmd", "media_session", "volume", "--stream", STREAM_ALARM, "--get")
         for line in out.splitlines():
             if "volume is" in line.lower():
-                return line.strip()
+                # "[V] volume is 6 in range [1..7]" on some versions
+                return line[line.lower().index("volume is"):].strip()
         return "unknown"
 
     def prompt_state(self):
@@ -261,15 +282,14 @@ def cmd_doctor(phone, args):
     print("\npermissions:")
     package_dump = phone.shell("dumpsys", "package", phone.package)
     for permission in ("SEND_SMS", "POST_NOTIFICATIONS", "READ_PHONE_STATE", "CALL_PHONE"):
-        granted = "android.permission.%s: granted=true" % permission in package_dump
-        print("  %s: %s" % (permission, "granted" if granted else "NOT granted"))
+        print("  %s: %s" % (permission, parse_permission(package_dump, permission)))
     for label, op in (
         ("usage access", "GET_USAGE_STATS"),
         ("alarms & reminders", "SCHEDULE_EXACT_ALARM"),
         ("display over other apps", "SYSTEM_ALERT_WINDOW"),
         ("restricted settings", "ACCESS_RESTRICTED_SETTINGS"),
     ):
-        print("  %s: %s" % (label, phone.first_line("cmd", "appops", "get", phone.package, op)))
+        print("  %s: %s" % (label, parse_appop(phone.shell("cmd", "appops", "get", phone.package, op))))
     if phone.package in phone.shell("dumpsys", "deviceidle", "whitelist"):
         print("  battery optimisation: off for the app (good)")
     else:
