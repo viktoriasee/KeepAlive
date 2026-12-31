@@ -525,8 +525,12 @@ def record_into(phone, args, directory):
 #   ("show",)               print the prompt and the alarm service
 #   ("snapshot",)           save the dumps
 
-SETUP_FIRST = ("do", "Check: test contacts only, check period 0.17 hours, waiting time 10 minutes, "
-               "monitoring on.")
+SETUP_FIRST = ("do", "Open KeepAlive on the phone and check four things. Nothing to wait for yet.\n"
+               "         a) The only SMS contact is a test number, not a real emergency contact.\n"
+               "         b) The check period is 0.17 hours.\n"
+               "         c) The waiting time for confirmation is 10 minutes.\n"
+               "         d) Monitoring is switched on.\n"
+               "       If the app is not set up yet, stop with Ctrl+C and run SETUP first.")
 RING = [("lock",), ("wait",)]
 HEADSET_ON = ("do", "Connect the Bluetooth headset and leave it on the table, connected.")
 HEADSET_OFF = ("do", "Disconnect every headset.")
@@ -717,7 +721,17 @@ def cmd_run(phone, args):
     answers = ["%s: %s" % (case_id, title), "\n".join(phone.state_lines()), ""]
 
     print("%s: %s" % (case_id, title))
-    print("%d steps. Ctrl+C stops the run.\n" % len(steps))
+    waits = sum(1 for step in steps if step[0] == "wait")
+    print("%d steps. Ctrl+C stops the run." % len(steps))
+    print("Lines with YOU are for you: do what they say on the phone, then press Enter,")
+    print("or type what you saw. Lines with script are done for you; just watch.")
+    if waits:
+        print(
+            "The script waits for the pre-warning %s, about 10 minutes each. Leave the phone\n"
+            "locked and untouched while it waits. It tells you when to act." % (
+                "once" if waits == 1 else "%d times" % waits)
+        )
+    print()
     for number, step in enumerate(steps, 1):
         kind = step[0]
         print("[%d/%d] " % (number, len(steps)), end="")
@@ -731,10 +745,11 @@ def cmd_run(phone, args):
             print("script: set %s %s" % (step[1], step[2]))
             cmd_set(phone, argparse.Namespace(what=step[1], value=step[2]))
         elif kind == "lock":
-            print("script: lock the phone")
+            print("script: lock the phone (the screen goes dark)")
             cmd_lock(phone, args)
         elif kind == "wait":
-            print("script: wait for the prompt (about 10 minutes)")
+            print("script: wait for the pre-warning. Nothing to do for about 10 minutes:")
+            print("        leave the phone locked and do not touch it.")
             cmd_wait_prompt(phone, argparse.Namespace(minutes=30))
         elif kind == "record":
             print("script: record for %d s" % step[1])
