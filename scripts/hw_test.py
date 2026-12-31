@@ -927,6 +927,41 @@ CASES = {
         ANSWER,
         ("do", "To compare phone apps, change the default under Settings > Apps > Default apps > "
                "Phone app and run CAL-02 again. Each run gets its own folder.")]),
+    "CAL-02-OVERLAY": ("A call with the phone app allowed to display over other apps", [
+        SETUP_FIRST, HEADSET_OFF, ("set", "ringer", "normal"),
+        ("phoneapp-after",),
+        ("fsi", "on"),
+        ("overlay", "on"),
+        ("do", "Have a second phone ready to call this one.")] + RING + [
+        ("do", "Call the test phone now and let it ring. Press Enter as soon as it rings."),
+        ("record", 20),
+        ("ask", "OVERLAY: while it rings, what is ON TOP, the thing you would touch first?", ON_TOP),
+        ("ask", "OVERLAY: is the caller visible?", CALLER),
+        ("ask", "OVERLAY: can you answer the call?", ANSWERABLE),
+        ("ask", "OVERLAY: go back once. Where does it lead?", BACK),
+        ("ask", "OVERLAY: go back once more. Where does it lead?", BACK),
+        ("phoneapp-after",),
+        ("do", "Hang up on both phones."),
+        ANSWER,
+        ("overlay", "restore")]),
+    "CAL-02-NOPROMPT": ("A call while KeepAlive's own full-screen prompt is switched off", [
+        SETUP_FIRST, HEADSET_OFF, ("set", "ringer", "normal"),
+        ("phoneapp-after",),
+        ("fsi", "on"),
+        ("do", "In KeepAlive's settings switch 'Show full-screen Are you there? prompt' OFF.\n"
+               "       The pre-warning then comes as a notification with the alarm, without its own screen."),
+        ("do", "Have a second phone ready to call this one.")] + RING + [
+        ("do", "Call the test phone now and let it ring. Press Enter as soon as it rings."),
+        ("record", 20),
+        ("ask", "NO PROMPT: while it rings, what is ON TOP, the thing you would touch first?", ON_TOP),
+        ("ask", "NO PROMPT: is the caller visible?", CALLER),
+        ("ask", "NO PROMPT: can you answer the call?", ANSWERABLE),
+        ("ask", "NO PROMPT: go back once. Where does it lead?", BACK),
+        ("ask", "NO PROMPT: go back once more. Where does it lead?", BACK),
+        ("phoneapp-after",),
+        ("do", "Hang up on both phones."),
+        ANSWER,
+        ("do", "In KeepAlive's settings switch 'Show full-screen Are you there? prompt' ON again.")]),
     "SND-HEADSET": ("Headset: does the speaker ring too, and what makes the headset louder", [
         SETUP_FIRST, HEADSET_ON, ("set", "ringer", "normal"),
         ("set", "alarm-volume", "2"), ("set", "media-volume", "3")] + RING + [
@@ -1064,6 +1099,59 @@ def switch_full_screen(phone, on, answers, progress):
     progress["fsi_changed"] = True
 
 
+def switch_overlay(phone, what, answers, progress):
+    """Allow the phone app to display over other apps, or put that back as it was."""
+    op = "SYSTEM_ALERT_WINDOW"
+    dialer = phone.default_dialer()
+    if not dialer:
+        raise Failure("the script does not know the phone app, so it cannot run this case")
+
+    def raw():
+        return " | ".join(
+            line.strip() for line in phone.shell("cmd", "appops", "get", dialer, op).strip().splitlines()
+        )
+
+    if what == "restore":
+        mode = progress.get("overlay_before", "default")
+        phone.shell("cmd", "appops", "set", dialer, op, mode)
+        phone.shell("cmd", "appops", "set", "--uid", dialer, op, mode)
+        print("script: put the phone app's 'display over other apps' back to how it was (%s)." % mode)
+        answers.append("display over other apps put back: %s" % raw())
+        return
+
+    asks_for_it = "android.permission.SYSTEM_ALERT_WINDOW" in phone.shell("dumpsys", "package", dialer)
+    before = raw()
+    answers.append("display over other apps before: %s (the app asks for it: %s)"
+                   % (before, "yes" if asks_for_it else "no"))
+    if not asks_for_it:
+        raise Failure(
+            "the phone app does not ask for 'display over other apps', so Android cannot grant it.\n"
+            "       This access plays no part for this phone app. That is the result of this case."
+        )
+    if appop_allowed(phone.shell("cmd", "appops", "get", dialer, op), op):
+        raise Failure(
+            "the phone app is already allowed to display over other apps, and was during the earlier\n"
+            "       runs. A call with it allowed has been tested: that is the result of this case."
+        )
+    progress["overlay_before"] = "default"
+    phone.shell("cmd", "appops", "set", dialer, op, "allow")
+    phone.shell("cmd", "appops", "set", "--uid", dialer, op, "allow")
+    after = raw()
+    answers.append("display over other apps after the script: %s" % after)
+    if appop_allowed(phone.shell("cmd", "appops", "get", dialer, op), op):
+        print("script: the phone app may now display over other apps; the phone confirms.")
+        print("        Nothing to do. The script puts it back at the end.")
+    else:
+        print("script: tried to allow the phone app to display over other apps; the phone says '%s'." % after)
+        print("YOU: Allow it by hand: Settings > Apps > Special app access > Display over other apps")
+        print("       > the phone app.")
+        answer = ask("Could you allow it?", ("yes, it is allowed now", "no, the switch cannot be changed",
+                                             "no, the phone app is not in that list"))
+        answers.append("  by hand -> %s; phone says: %s" % (answer, raw()))
+        if not answer.startswith("yes"):
+            raise Failure("the access could not be granted, so this case cannot run. That is its result.")
+
+
 def ask(question, choices):
     """Put a question to the tester and return the answer as text.
 
@@ -1118,7 +1206,7 @@ def no_prompt_report(phone, directory):
 def cmd_cases(phone, args):
     print("Guided cases. Start one with: run ID\n")
     for case_id, (title, _) in CASES.items():
-        print("  %-14s %s" % (case_id, title))
+        print("  %-16s %s" % (case_id, title))
     print("\nStart with SETUP on a fresh install. Each run asks what you saw and heard")
     print("and saves your answers with the recordings.")
 
@@ -1228,6 +1316,8 @@ def run_steps(phone, args, steps, directory, answers, progress):
             print("script: after this call the phone says:")
             print("\n".join("          " + line for line in lines))
             answers.append("after the call:\n" + "\n".join(lines))
+        elif kind == "overlay":
+            switch_overlay(phone, step[1], answers, progress)
         elif kind == "fsi":
             switch_full_screen(phone, step[1] == "on", answers, progress)
         elif kind == "set":
