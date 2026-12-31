@@ -18,6 +18,7 @@ reads dumpsys; the logcat excerpt is only useful on debug builds.
 """
 
 import argparse
+import os
 import re
 import shutil
 import subprocess
@@ -1113,16 +1114,58 @@ def build_parser():
     return parser
 
 
+def keep_computer_awake():
+    """Stop the computer from going to sleep while a test waits. Returns an undo function.
+
+    Sleep would cut the connection to the phone in the middle of a run. Only the
+    automatic sleep is held off; the screen may still turn off, and closing the lid
+    or pressing the power button still puts the computer to sleep.
+    """
+    try:
+        if sys.platform == "win32":
+            import ctypes
+
+            continuous, system_required = 0x80000000, 0x00000001
+            ctypes.windll.kernel32.SetThreadExecutionState(continuous | system_required)
+            return lambda: ctypes.windll.kernel32.SetThreadExecutionState(continuous)
+        if sys.platform == "darwin":
+            command = ["caffeinate", "-i", "-w", str(os.getpid())]
+        elif shutil.which("systemd-inhibit"):
+            command = ["systemd-inhibit", "--what=sleep:idle", "--why=KeepAlive hardware test",
+                       "sleep", "infinity"]
+        else:
+            return None
+        helper = subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        return helper.terminate
+    except Exception:
+        return None
+
+
+LONG_COMMANDS = ("run", "wait-prompt", "record")
+
+
 def main(argv=None):
     args = build_parser().parse_args(argv)
+    wake = None
     try:
-        args.run(Phone(args.serial, args.package), args)
+        phone = Phone(args.serial, args.package)
+        if args.command in LONG_COMMANDS:
+            wake = keep_computer_awake()
+            if wake:
+                print("The computer is kept from going to sleep until this is done.")
+            else:
+                print("Note: this script could not stop the computer from going to sleep.")
+                print("      Turn sleep off in its power settings for the time of the test.")
+        args.run(phone, args)
     except Failure as failure:
         print("error: %s" % failure, file=sys.stderr)
         return 1
     except (KeyboardInterrupt, EOFError):
         print("\nstopped")
         return 130
+    finally:
+        if wake:
+            wake()
     return 0
 
 
