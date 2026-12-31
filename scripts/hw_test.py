@@ -125,6 +125,17 @@ def parse_appop(appops_get):
     return first
 
 
+def appop_allowed(appops_get, op):
+    """Whether the answer of 'appops get' says the access is allowed.
+
+    The answer can be "OP: allow", "OP: allow; time=+3m ago; rejectTime=..." or two
+    lines, "Uid mode: OP: allow" and the app's own. Allowed when a line allows it and
+    none refuses it.
+    """
+    modes = re.findall(r"%s: (\w+)" % re.escape(op), appops_get)
+    return "allow" in modes and not any(mode in ("ignore", "deny", "errored") for mode in modes)
+
+
 def parse_alarm_service(dumpsys_services):
     running = re.search(r"ServiceRecord.*%s" % ALARM_SERVICE, dumpsys_services)
     return "running" if running else "not running"
@@ -329,7 +340,7 @@ def missing_requirements(phone):
         if kind == "permission":
             granted = parse_permission(package_dump, name) == "granted"
         else:
-            granted = phone.appop(phone.package, name).endswith(": allow")
+            granted = appop_allowed(phone.shell("cmd", "appops", "get", phone.package, name), name)
         if not granted:
             missing.append(entry)
     return missing
@@ -403,6 +414,11 @@ def cmd_prepare(phone, args):
     unrestricted = battery_unrestricted(phone)
     print("  %-24s %s" % ("battery unrestricted:", "ok" if unrestricted else "STILL MISSING"))
 
+    for _, kind, name, _ in missing:
+        if kind == "appop":
+            print("\n  the phone says about %s:" % name)
+            for line in phone.shell("cmd", "appops", "get", phone.package, name).strip().splitlines():
+                print("    " + line.strip())
     if missing or not unrestricted:
         print("\nThe phone refused some of it. Do these by hand:")
         for _, _, _, remedy in missing:
