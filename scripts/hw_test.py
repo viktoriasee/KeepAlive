@@ -255,6 +255,15 @@ class Phone:
                 return line[line.lower().index("volume is"):].strip()
         return "unknown"
 
+    def appop(self, package, op):
+        return parse_appop(self.shell("cmd", "appops", "get", package, op))
+
+    def default_dialer(self):
+        for line in self.shell("cmd", "telecom", "get-default-dialer").splitlines():
+            if re.fullmatch(r"[A-Za-z0-9_.]+", line.strip()) and "." in line:
+                return line.strip()
+        return ""
+
     def phone_app_lines(self):
         """The default phone app and the two settings that decide how it shows a call."""
         dialer = ""
@@ -295,6 +304,51 @@ class Phone:
         ] + self.phone_app_lines()
 
 
+# ---- what the cases need -------------------------------------------------------------
+
+# (label, kind, name, how to do it by hand)
+REQUIRED = (
+    ("SMS", "permission", "SEND_SMS", "In KeepAlive add an SMS contact and allow SMS when asked."),
+    ("notifications", "permission", "POST_NOTIFICATIONS",
+     "In KeepAlive tap 'Grant permissions' and allow notifications."),
+    ("usage access", "appop", "GET_USAGE_STATS",
+     "In KeepAlive tap 'Grant permissions' and turn on usage access for KeepAlive."),
+    ("alarms & reminders", "appop", "SCHEDULE_EXACT_ALARM",
+     "Phone settings > Apps > Special app access > Alarms & reminders: allow KeepAlive."),
+    ("display over other apps", "appop", "SYSTEM_ALERT_WINDOW",
+     "Phone settings > Apps > Special app access > Display over other apps: allow KeepAlive."),
+)
+
+
+def missing_requirements(phone):
+    """The entries of REQUIRED that the phone does not report as granted."""
+    package_dump = phone.shell("dumpsys", "package", phone.package)
+    missing = []
+    for entry in REQUIRED:
+        _, kind, name, _ = entry
+        if kind == "permission":
+            granted = parse_permission(package_dump, name) == "granted"
+        else:
+            granted = phone.appop(phone.package, name).endswith(": allow")
+        if not granted:
+            missing.append(entry)
+    return missing
+
+
+def battery_unrestricted(phone):
+    return phone.package in phone.shell("dumpsys", "deviceidle", "whitelist")
+
+
+def monitoring_seems_on(phone):
+    # a pending alarm of the app means a check is scheduled
+    return phone.package in phone.shell("dumpsys", "alarm")
+
+
+def headset_connected(phone):
+    output = parse_alarm_output(phone.dumpsys_audio()).lower()
+    return any(word in output for word in ("bt_", "ble_", "headset", "headphone", "hearing", "usb_"))
+
+
 # ---- commands ------------------------------------------------------------------------
 
 
@@ -304,52 +358,80 @@ def cmd_state(phone, args):
 
 def cmd_doctor(phone, args):
     cmd_state(phone, args)
-    todo = []
-    print("\npermissions:")
-    package_dump = phone.shell("dumpsys", "package", phone.package)
-    for permission, needed, remedy in (
-        ("SEND_SMS", True, "In KeepAlive add an SMS contact and allow SMS when asked."),
-        ("POST_NOTIFICATIONS", True, "In KeepAlive tap 'Grant permissions' and allow notifications."),
-        ("READ_PHONE_STATE", False, ""),
-        ("CALL_PHONE", False, ""),
-    ):
-        state = parse_permission(package_dump, permission)
-        print("  %s: %s%s" % (permission, state, "" if needed else " (only for a call contact)"))
-        if needed and state != "granted":
-            todo.append(remedy)
-    for label, op, needed, remedy in (
-        ("usage access", "GET_USAGE_STATS", True,
-         "In KeepAlive tap 'Grant permissions' and turn on usage access for KeepAlive."),
-        ("alarms & reminders", "SCHEDULE_EXACT_ALARM", True,
-         "Phone settings > Apps > Special app access > Alarms & reminders: allow KeepAlive."),
-        ("display over other apps", "SYSTEM_ALERT_WINDOW", False, ""),
-        ("restricted settings", "ACCESS_RESTRICTED_SETTINGS", False, ""),
-    ):
-        state = parse_appop(phone.shell("cmd", "appops", "get", phone.package, op))
-        print("  %s: %s" % (label, state))
-        if needed and "allow" not in state.split("never set")[0]:
-            todo.append(remedy)
-    if phone.package in phone.shell("dumpsys", "deviceidle", "whitelist"):
-        print("  battery optimisation: off for the app (good)")
-    else:
-        print("  battery optimisation: ON for the app (SET-03)")
-        todo.append(
-            "Phone settings > Apps > KeepAlive > App battery usage: choose Unrestricted. "
-            "Note for SET-03 whether the app asked for this by itself."
-        )
+    missing = missing_requirements(phone)
+    missing_names = [entry[2] for entry in missing]
+    print("\nneeded for every case except SETUP:")
+    for label, _, name, _ in REQUIRED:
+        print("  %-24s %s" % (label + ":", "MISSING" if name in missing_names else "ok"))
+    unrestricted = battery_unrestricted(phone)
+    print("  %-24s %s" % ("battery unrestricted:", "ok" if unrestricted else "MISSING"))
+    print("  %-24s %s" % ("monitoring on:", "ok" if monitoring_seems_on(phone) else "seems OFF"))
+    print("\nmust be off unless a case turns it on:")
+    print("  %-24s %s" % ("do not disturb:", parse_dnd_mode(phone.shell("settings", "get", "global", "zen_mode"))))
+    print("  %-24s %s" % ("headset:", "connected" if headset_connected(phone) else "none"))
+    print("  %-24s %s" % ("call:", parse_call_state(phone.shell("dumpsys", "telephony.registry"))))
 
     print("\nwhat to do:")
-    if todo:
-        for number, remedy in enumerate(todo, 1):
-            print("  %d. %s" % (number, remedy))
-        print(
-            "  If a switch is greyed out, the app was installed from a file: open the app info,\n"
-            "  tap the three dots and choose 'Allow restricted settings' (SET-04).\n"
-            "  Then run doctor again."
-        )
+    if missing or not unrestricted:
+        print("  Run 'prepare': the script grants what is missing.")
+        print("  (For the SETUP case leave everything as it is: it tests the app's own requests.)")
+    elif not monitoring_seems_on(phone):
+        print("  In KeepAlive: add a test SMS contact, set the check period to 0.17 hours and the")
+        print("  waiting time to 10 minutes, and switch monitoring on. The script cannot do this.")
     else:
         print("  Nothing. The phone is ready: run 'cases' to see the guided tests.")
     print("\nA line this script could not read shows empty or 'unknown': check it on the phone.")
+
+
+def cmd_prepare(phone, args):
+    """Grant everything the cases need, so that a fresh install can be tested at once."""
+    print("Granting what the test cases need. This skips the app's own requests, which the")
+    print("SETUP case tests: run SETUP first if you want to test them on this install.\n")
+    # an app installed from a file may not get SMS or usage access without this
+    phone.shell("cmd", "appops", "set", phone.package, "ACCESS_RESTRICTED_SETTINGS", "allow")
+    for _, kind, name, _ in REQUIRED:
+        if kind == "permission":
+            phone.shell("pm", "grant", phone.package, "android.permission." + name)
+        else:
+            phone.shell("cmd", "appops", "set", phone.package, name, "allow")
+    phone.shell("dumpsys", "deviceidle", "whitelist", "+" + phone.package)
+    phone.shell("cmd", "notification", "set_dnd", "off")
+
+    missing = missing_requirements(phone)
+    for label, _, name, _ in REQUIRED:
+        print("  %-24s %s" % (label + ":", "STILL MISSING" if name in [m[2] for m in missing] else "ok"))
+    unrestricted = battery_unrestricted(phone)
+    print("  %-24s %s" % ("battery unrestricted:", "ok" if unrestricted else "STILL MISSING"))
+
+    if missing or not unrestricted:
+        print("\nThe phone refused some of it. Do these by hand:")
+        for _, _, _, remedy in missing:
+            print("  - %s" % remedy)
+        if not unrestricted:
+            print("  - Phone settings > Apps > KeepAlive > App battery usage: choose Unrestricted.")
+        print("  If a switch is greyed out: app info > three dots > 'Allow restricted settings'.")
+    print("\nLeft for you, in KeepAlive (the script cannot change the app's own settings):")
+    print("  1. Add a test SMS contact (your second phone), not a real emergency contact.")
+    print("  2. Set the check period to 0.17 hours and the waiting time to 10 minutes.")
+    print("  3. Switch monitoring on. The main screen must no longer say that monitoring is")
+    print("     not possible.")
+    print("Then run 'doctor'.")
+
+
+def precheck(phone, case_id):
+    """Stop a guided run early when the phone is not in a state the case can use."""
+    if case_id == "SETUP":
+        return
+    missing = missing_requirements(phone)
+    if missing:
+        raise Failure(
+            "the app lacks: %s.\n       Run 'prepare' first; the script grants them."
+            % ", ".join(entry[0] for entry in missing)
+        )
+    if not monitoring_seems_on(phone):
+        print("warning: no check is scheduled, monitoring seems to be off. In KeepAlive add a test")
+        print("         contact and switch monitoring on, or no pre-warning will come.\n")
+    phone.shell("cmd", "notification", "set_dnd", "off")
 
 
 def cmd_set(phone, args):
@@ -530,10 +612,10 @@ SETUP_FIRST = ("do", "Open KeepAlive on the phone and check four things. Nothing
                "         b) The check period is 0.17 hours.\n"
                "         c) The waiting time for confirmation is 10 minutes.\n"
                "         d) Monitoring is switched on.\n"
-               "       If the app is not set up yet, stop with Ctrl+C and run SETUP first.")
+               "       If one of them is not so, set it now.")
 RING = [("lock",), ("wait",)]
-HEADSET_ON = ("do", "Connect the Bluetooth headset and leave it on the table, connected.")
-HEADSET_OFF = ("do", "Disconnect every headset.")
+HEADSET_ON = ("headset", True)
+HEADSET_OFF = ("headset", False)
 ANSWER = ("do", "Answer the prompt with 'I'm OK'.")
 RESTORE = [("set", "ringer", "normal"), ("set", "dnd", "off")]
 
@@ -548,7 +630,7 @@ CASES = {
         ("ask", "SET-03: did the app ask to turn battery optimisation off?"),
         ("do", "Set the check period to 0.17 hours and the waiting time to 10 minutes. Turn monitoring on."),
         ("snapshot",),
-        ("do", "Now run 'doctor' and follow its list until it says 'Nothing'."),
+        ("do", "Now run 'prepare': it grants whatever is still missing for the other cases."),
     ]),
     "SND-02": ("Silent mode, no headset: the alarm rings", [
         SETUP_FIRST, HEADSET_OFF, ("set", "ringer", "silent")] + RING + [
@@ -631,7 +713,7 @@ CASES = {
         ("ask", "Phone app and version as shown on the phone (for example Fossify Phone 1.11.1)?"),
         ("ask", "Full-screen notifications for the phone app: allowed or not, as shown on the phone?"),
         ("ask", "Normal notifications for the phone app: allowed or not?"),
-        ("do", "Part 1. Turn the phone app's full-screen notifications OFF. Leave its notifications on."),
+        ("fsi", "off"),
         ("do", "Have a second phone ready to call this one.")] + RING + [
         ("do", "Call the test phone now and let it ring. Press Enter as soon as it rings."),
         ("record", 20),
@@ -639,8 +721,7 @@ CASES = {
         ("ask", "OFF: can you answer the call without PIN or fingerprint?"),
         ("ask", "OFF: go back once, then once more. What does each back gesture lead to?"),
         ("do", "Hang up on both phones. Answer the prompt with 'I'm OK' if it is still up."),
-        ("do", "Part 2. Turn the phone app's full-screen notifications ON."),
-        ("show",)] + RING + [
+        ("fsi", "on")] + RING + [
         ("do", "Call the test phone now and let it ring. Press Enter as soon as it rings."),
         ("record", 20),
         ("ask", "ON: what is in front?"),
@@ -649,7 +730,6 @@ CASES = {
         ("record", 30),
         ("ask", "ON: did the pre-warning and the alarm come back after the call?"),
         ANSWER,
-        ("do", "Put full-screen notifications back the way you normally have them."),
         ("do", "To compare phone apps, change the default under Settings > Apps > Default apps > "
                "Phone app and run CAL-02 again. Each run gets its own folder.")]),
     "SND-HEADSET": ("Headset: does the speaker ring too, and what makes the headset louder", [
@@ -715,6 +795,7 @@ def cmd_run(phone, args):
     if case_id not in CASES:
         raise Failure("no guided case '%s'. Run 'cases' for the list." % args.id)
     title, steps = CASES[case_id]
+    precheck(phone, case_id)
     # the time keeps a second run of the same case, say with another phone app, apart
     args.id = "%s-%s" % (case_id, datetime.now().strftime("%H%M"))
     directory = result_dir(phone, args)
@@ -741,6 +822,28 @@ def cmd_run(phone, args):
         elif kind == "ask":
             answer = input("YOU: %s\n       Your answer (yes, no, or a note): " % step[1]).strip()
             answers.append("%s\n  -> %s" % (step[1], answer or "(no answer)"))
+        elif kind == "headset":
+            wanted = step[1]
+            print("YOU: %s" % ("Connect the Bluetooth headset and leave it on the table, connected."
+                               if wanted else "Disconnect every headset."))
+            input("       Press Enter when done. ")
+            if headset_connected(phone) != wanted:
+                print("       The phone reports '%s'. If that is wrong, fix it now."
+                      % parse_alarm_output(phone.dumpsys_audio()))
+                input("       Press Enter to go on. ")
+        elif kind == "fsi":
+            dialer = phone.default_dialer()
+            print("script: turn the phone app's full-screen notifications %s" % step[1].upper())
+            if dialer:
+                phone.shell("cmd", "appops", "set", dialer, "USE_FULL_SCREEN_INTENT",
+                            "allow" if step[1] == "on" else "ignore")
+            line = "\n".join(phone.phone_app_lines())
+            print(line)
+            answers.append("full-screen notifications set to %s:\n%s" % (step[1], line))
+            print("YOU: Check on the phone: Settings > Apps > Special app access > Full-screen")
+            print("       notifications. The phone app must be %s. Change it by hand if it is not."
+                  % ("allowed" if step[1] == "on" else "NOT allowed"))
+            input("       Press Enter when done. ")
         elif kind == "set":
             print("script: set %s %s" % (step[1], step[2]))
             cmd_set(phone, argparse.Namespace(what=step[1], value=step[2]))
@@ -823,6 +926,9 @@ def build_parser():
     record.add_argument("seconds", nargs="?", type=int, default=60)
     record.set_defaults(run=cmd_record)
 
+    commands.add_parser(
+        "prepare", help="grant the app everything the cases need (not for the SETUP case)"
+    ).set_defaults(run=cmd_prepare)
     commands.add_parser("cases", help="list the guided test cases").set_defaults(run=cmd_cases)
 
     run = commands.add_parser(

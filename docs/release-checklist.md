@@ -14,7 +14,9 @@ release. Record the result of each case with its ID.
 PATH, and runs on Windows, Linux and macOS. It
 
 - checks the app's permissions and the phone's state (`doctor`, `state`),
-- sets ringer mode, Do Not Disturb, alarm volume and airplane mode (`set`),
+- grants the permissions the cases need (`prepare`),
+- sets ringer mode, Do Not Disturb, alarm and media volume and airplane mode (`set`),
+- turns the phone app's full-screen notifications off and on for CAL-02,
 - waits for the prompt (`wait-prompt`),
 - presses the volume key, opens the notification shade and posts a notification from
   another app (`poke`),
@@ -43,15 +45,23 @@ is empty or wrong.
 
 ## Common setup
 
-1. Install the build under test. An APK from outside a store needs "Allow restricted
-   settings" in the app info before SMS and usage access can be granted (SET-04).
-2. Enter test contacts only: the alert SMS is real (SYS-05).
-3. Set the check period to 0.17 hours and the waiting time to 10 minutes, the shortest
-   values the app accepts. Turn monitoring on.
-4. On GrapheneOS set the USB-C port to "On", or adb loses the phone when it locks (SYS-04).
-5. Run `python scripts/hw_test.py doctor`. Every permission must read granted or allow, and
-   battery optimisation off.
-6. Pair the Bluetooth headset and leave it on the table, connected, for the headset cases.
+1. Install the build under test. On GrapheneOS set the USB-C port to "On", or adb
+   loses the phone when it locks (SYS-04).
+2. To test the app's own permission requests (SET-01 to SET-04), run
+   `python scripts/hw_test.py run SETUP` now, before anything is granted.
+3. Run `python scripts/hw_test.py prepare`. It grants SMS, notifications, usage access,
+   alarms & reminders and display over other apps, turns battery optimisation off for
+   the app and turns Do Not Disturb off. It names anything the phone refused.
+4. In KeepAlive, which the script cannot set: enter a test contact only, because the
+   alert SMS is real (SYS-05); set the check period to 0.17 hours and the waiting time
+   to 10 minutes, the shortest values the app accepts; turn monitoring on.
+5. Run `python scripts/hw_test.py doctor`. It lists what every case needs and what
+   must be off (Do Not Disturb, a headset, a call), and says what is left to do.
+6. Pair the Bluetooth headset for the headset cases. Each guided case says when to
+   connect it and checks that the phone agrees.
+
+Every guided case checks these before it starts and stops with the reason when
+something is missing.
 
 One cycle for a sound case:
 
