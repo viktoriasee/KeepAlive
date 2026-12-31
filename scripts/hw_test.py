@@ -324,6 +324,10 @@ class Phone:
             "  its full-screen notifications: %s"
             % describe_full_screen(self.shell("cmd", "appops", "get", dialer, "USE_FULL_SCREEN_INTENT")),
             "  its notifications:             %s" % parse_permission(dump, "POST_NOTIFICATIONS"),
+            "  its display over other apps:   %s" % (
+                "allowed" if appop_allowed(
+                    self.shell("cmd", "appops", "get", dialer, "SYSTEM_ALERT_WINDOW"), "SYSTEM_ALERT_WINDOW")
+                else "not allowed, or never set"),
         ]
 
     def state_lines(self):
@@ -764,11 +768,22 @@ SWITCH = (
     "locked off: shows off and cannot be changed",
     "there is no such switch",
 )
-IN_FRONT = (
-    "the call screen, caller clearly visible",
-    "the call screen, but blurred or behind something",
-    "the pre-warning",
-    "Android's unlock prompt (PIN or fingerprint)",
+ON_TOP = (
+    "the phone app's call screen",
+    "KeepAlive's pre-warning",
+    "Android's unlock prompt (fingerprint or PIN)",
+    "the plain lock screen",
+)
+CALLER = (
+    "clearly, with the buttons to answer",
+    "only blurred or dimmed, behind what is on top",
+    "not at all",
+)
+ANSWERABLE = (
+    "yes, at once: the answer button is there without doing anything first",
+    "yes, but only after going back (swiping away what is on top), without PIN or fingerprint",
+    "only after unlocking with PIN or fingerprint",
+    "not at all",
 )
 HOW_LOUD = ("not at all", "quiet", "medium", "loud")
 LOUDER = ("louder", "unchanged", "quieter")
@@ -870,8 +885,9 @@ CASES = {
         ("do", "Call the test phone now and let it ring. Press Enter as soon as it rings."),
         ("record", 20),
         ("ask", "KEEP-05: did the alarm stop when the call came in?"),
-        ("ask", "CAL-01: what is in front while it rings?", IN_FRONT),
-        ("ask", "CAL-02: can you answer without PIN or fingerprint?"),
+        ("ask", "CAL-01/02: while it rings, what is ON TOP, the thing you would touch first?", ON_TOP),
+        ("ask", "CAL-01/02: is the caller visible?", CALLER),
+        ("ask", "CAL-01/02: can you answer the call?", ANSWERABLE),
         ("do", "Hang up on both phones."),
         ("record", 30),
         ("ask", "CAL-01: did the prompt and the alarm come back after the call?"),
@@ -889,8 +905,9 @@ CASES = {
         ("do", "Have a second phone ready to call this one.")] + RING + [
         ("do", "Call the test phone now and let it ring. Press Enter as soon as it rings."),
         ("record", 20),
-        ("ask", "OFF: what is in front while it rings?", IN_FRONT),
-        ("ask", "OFF: can you answer the call without PIN or fingerprint?"),
+        ("ask", "OFF: while it rings, what is ON TOP, the thing you would touch first?", ON_TOP),
+        ("ask", "OFF: is the caller visible?", CALLER),
+        ("ask", "OFF: can you answer the call?", ANSWERABLE),
         ("ask", "OFF: go back once. Where does it lead?", BACK),
         ("ask", "OFF: go back once more. Where does it lead?", BACK),
         ("phoneapp-after",),
@@ -898,8 +915,9 @@ CASES = {
         ("fsi", "on")] + RING + [
         ("do", "Call the test phone now and let it ring. Press Enter as soon as it rings."),
         ("record", 20),
-        ("ask", "ON: what is in front while it rings?", IN_FRONT),
-        ("ask", "ON: can you answer the call without PIN or fingerprint?"),
+        ("ask", "ON: while it rings, what is ON TOP, the thing you would touch first?", ON_TOP),
+        ("ask", "ON: is the caller visible?", CALLER),
+        ("ask", "ON: can you answer the call?", ANSWERABLE),
         ("ask", "ON: go back once. Where does it lead?", BACK),
         ("ask", "ON: go back once more. Where does it lead?", BACK),
         ("phoneapp-after",),
@@ -1172,13 +1190,21 @@ def run_steps(phone, args, steps, directory, answers, progress):
                 progress[step[3]] = answer
         elif kind == "headset":
             wanted = step[1]
-            print("YOU: %s" % ("Connect the Bluetooth headset and leave it on the table, connected."
-                               if wanted else "Disconnect every headset."))
-            input("       Press Enter when done. ")
-            if headset_connected(phone) != wanted:
-                print("       The phone reports '%s'. If that is wrong, fix it now."
-                      % parse_alarm_output(phone.dumpsys_audio()))
-                input("       Press Enter to go on. ")
+            need = "a headset connected" if wanted else "no headset connected"
+            if headset_connected(phone) == wanted:
+                print("script: this case needs %s. The phone agrees. Nothing to do." % need)
+            else:
+                print("YOU: This case needs %s. %s" % (
+                    need,
+                    "Connect the Bluetooth headset and leave it on the table, connected."
+                    if wanted else "Disconnect every headset."))
+                input("       Press Enter when done. ")
+                if headset_connected(phone) != wanted:
+                    print("       The phone still reports '%s'. The script goes on; if that"
+                          % parse_alarm_output(phone.dumpsys_audio()))
+                    print("       line is wrong, tell whoever maintains the script.")
+            answers.append("headset: needed %s, phone reports '%s'"
+                           % (need, parse_alarm_output(phone.dumpsys_audio())))
         elif kind == "phoneapp":
             lines = phone.phone_app_lines()
             answers.append("\n".join(lines))
