@@ -136,6 +136,23 @@ def appop_allowed(appops_get, op):
     return "allow" in modes and not any(mode in ("ignore", "deny", "errored") for mode in modes)
 
 
+def describe_full_screen(appops_get):
+    """The phone app's full-screen notifications in words, from 'appops get'."""
+    modes = re.findall(r"USE_FULL_SCREEN_INTENT: (\w+)", appops_get)
+    refused = re.search(r"rejectTime=\+(\w+?)\d*ms ago", appops_get)
+    if not modes:
+        text = "never set by hand (Android decides)"
+    elif any(mode in ("ignore", "deny", "errored") for mode in modes):
+        text = "NOT allowed"
+    elif "allow" in modes:
+        text = "allowed"
+    else:
+        text = "never set by hand (Android decides)"
+    if refused:
+        text += "; Android last refused one %s ago" % refused.group(1)
+    return text
+
+
 def parse_alarm_service(dumpsys_services):
     running = re.search(r"ServiceRecord.*%s" % ALARM_SERVICE, dumpsys_services)
     return "running" if running else "not running"
@@ -277,19 +294,16 @@ class Phone:
 
     def phone_app_lines(self):
         """The default phone app and the two settings that decide how it shows a call."""
-        dialer = ""
-        for line in self.shell("cmd", "telecom", "get-default-dialer").splitlines():
-            if re.fullmatch(r"[A-Za-z0-9_.]+", line.strip()) and "." in line:
-                dialer = line.strip()
+        dialer = self.default_dialer()
         if not dialer:
             return ["phone app:      unknown (look under Settings > Apps > Default apps)"]
         dump = self.shell("dumpsys", "package", dialer)
         version = re.search(r"versionName=(\S+)", dump)
         return [
             "phone app:      %s, version %s" % (dialer, version.group(1) if version else "unknown"),
-            "  full-screen notifications: %s"
-            % parse_appop(self.shell("cmd", "appops", "get", dialer, "USE_FULL_SCREEN_INTENT")),
-            "  notifications:             %s" % parse_permission(dump, "POST_NOTIFICATIONS"),
+            "  its full-screen notifications: %s"
+            % describe_full_screen(self.shell("cmd", "appops", "get", dialer, "USE_FULL_SCREEN_INTENT")),
+            "  its notifications:             %s" % parse_permission(dump, "POST_NOTIFICATIONS"),
         ]
 
     def state_lines(self):
@@ -725,12 +739,10 @@ CASES = {
         ANSWER]),
     "CAL-02": ("A call with the phone app's full-screen notifications off, then on", [
         SETUP_FIRST, HEADSET_OFF, ("set", "ringer", "normal"),
-        ("show",),
-        ("do", "Compare the three lines above with the phone: Settings > Apps > Special app access > "
-               "Full-screen notifications, and the phone app's notification switch."),
-        ("ask", "Phone app and version as shown on the phone (for example Fossify Phone 1.11.1)?"),
-        ("ask", "Full-screen notifications for the phone app: allowed or not, as shown on the phone?"),
-        ("ask", "Normal notifications for the phone app: allowed or not?"),
+        ("phoneapp",),
+        ("ask", "On the phone, what is the phone app called and which version is it?"),
+        ("ask", "On the phone, are the PHONE APP's full-screen notifications allowed?"),
+        ("ask", "On the phone, are the PHONE APP's normal notifications allowed?"),
         ("fsi", "off"),
         ("do", "Have a second phone ready to call this one.")] + RING + [
         ("do", "Call the test phone now and let it ring. Press Enter as soon as it rings."),
@@ -849,9 +861,26 @@ def cmd_run(phone, args):
                 print("       The phone reports '%s'. If that is wrong, fix it now."
                       % parse_alarm_output(phone.dumpsys_audio()))
                 input("       Press Enter to go on. ")
+        elif kind == "phoneapp":
+            lines = phone.phone_app_lines()
+            answers.append("\n".join(lines))
+            print("script: this is what the script reads about the phone's default PHONE APP")
+            print("        (the app that shows incoming calls, not KeepAlive):")
+            print("\n".join("          " + line for line in lines))
+            print("        The first name is the app's internal name. The phone shows the app under")
+            print("        its own name, for example 'Phone'.")
+            print("YOU: Look up the same three things on the phone, all for the PHONE APP:")
+            print("       a) Name and version: Settings > Apps > Default apps > Phone app shows the")
+            print("          name. Then Settings > Apps > that app; the version is at the very bottom.")
+            print("       b) Full-screen notifications: Settings > Apps > Special app access >")
+            print("          Full-screen notifications > the phone app.")
+            print("       c) Normal notifications: Settings > Apps > the phone app > Notifications.")
+            print("       The next three questions ask what you found.")
+            input("       Press Enter when done. ")
         elif kind == "fsi":
             dialer = phone.default_dialer()
-            print("script: turn the phone app's full-screen notifications %s" % step[1].upper())
+            print("script: turn full-screen notifications %s for the PHONE APP (%s), not for KeepAlive"
+                  % (step[1].upper(), dialer or "unknown"))
             if dialer:
                 phone.shell("cmd", "appops", "set", dialer, "USE_FULL_SCREEN_INTENT",
                             "allow" if step[1] == "on" else "ignore")
@@ -859,7 +888,7 @@ def cmd_run(phone, args):
             print(line)
             answers.append("full-screen notifications set to %s:\n%s" % (step[1], line))
             print("YOU: Check on the phone: Settings > Apps > Special app access > Full-screen")
-            print("       notifications. The phone app must be %s. Change it by hand if it is not."
+            print("       notifications > the phone app. It must be %s. Change it by hand if it is not."
                   % ("allowed" if step[1] == "on" else "NOT allowed"))
             input("       Press Enter when done. ")
         elif kind == "set":
