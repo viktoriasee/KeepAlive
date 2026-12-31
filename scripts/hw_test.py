@@ -409,7 +409,9 @@ def cmd_prepare(phone, args):
             print("  - %s" % remedy)
         if not unrestricted:
             print("  - Phone settings > Apps > KeepAlive > App battery usage: choose Unrestricted.")
-        print("  If a switch is greyed out: app info > three dots > 'Allow restricted settings'.")
+        print("  If a switch is greyed out, tap it once and close the 'Restricted setting' notice.")
+        print("  Only then does KeepAlive's app info show three dots at the top right, with")
+        print("  'Allow restricted settings'. Note what you saw for SET-04.")
     print("\nLeft for you, in KeepAlive (the script cannot change the app's own settings):")
     print("  1. Add a test SMS contact (your second phone), not a real emergency contact.")
     print("  2. Set the check period to 0.17 hours and the waiting time to 10 minutes.")
