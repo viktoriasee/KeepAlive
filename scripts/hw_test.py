@@ -893,12 +893,16 @@ CASES = {
         ("ask", "OFF: can you answer the call without PIN or fingerprint?"),
         ("ask", "OFF: go back once. Where does it lead?", BACK),
         ("ask", "OFF: go back once more. Where does it lead?", BACK),
+        ("phoneapp-after",),
         ("do", "Hang up on both phones. Answer the prompt with 'I'm OK' if it is still up."),
         ("fsi", "on")] + RING + [
         ("do", "Call the test phone now and let it ring. Press Enter as soon as it rings."),
         ("record", 20),
         ("ask", "ON: what is in front while it rings?", IN_FRONT),
         ("ask", "ON: can you answer the call without PIN or fingerprint?"),
+        ("ask", "ON: go back once. Where does it lead?", BACK),
+        ("ask", "ON: go back once more. Where does it lead?", BACK),
+        ("phoneapp-after",),
         ("do", "Hang up on both phones."),
         ("record", 30),
         ("ask", "ON: did the pre-warning and the alarm come back after the call?"),
@@ -997,12 +1001,24 @@ def switch_full_screen(phone, on, answers, progress):
         progress["fsi_changed"] = True
         return
 
-    before = full_screen_reading(phone, dialer)
-    phone.shell("cmd", "appops", "set", dialer, "USE_FULL_SCREEN_INTENT", "allow" if on else "ignore")
+    def raw():
+        return " | ".join(
+            line.strip() for line in
+            phone.shell("cmd", "appops", "get", dialer, "USE_FULL_SCREEN_INTENT").strip().splitlines()
+        )
+
+    before, raw_before = full_screen_reading(phone, dialer), raw()
+    # Android keeps this access per app and per uid. The switch in the settings sets
+    #  one and a plain "appops set" the other, so both are set: otherwise one of them
+    #  can go on refusing while the switch on the phone shows the opposite
+    mode = "allow" if on else "ignore"
+    phone.shell("cmd", "appops", "set", dialer, "USE_FULL_SCREEN_INTENT", mode)
+    phone.shell("cmd", "appops", "set", "--uid", dialer, "USE_FULL_SCREEN_INTENT", mode)
     after = full_screen_reading(phone, dialer)
     took = after == ("on" if on else "off")
     answers.append("full-screen notifications: wanted %s, phone reported %s before and %s after the script"
                    % (want, before, after))
+    answers.append("  phone's words before: %s\n  phone's words after:  %s" % (raw_before, raw()))
 
     if took and seen_as_wanted and not progress.get("fsi_changed"):
         print("script: full-screen notifications for the phone app are %s, as you saw on the phone;" % want)
@@ -1021,6 +1037,12 @@ def switch_full_screen(phone, on, answers, progress):
         answer = ask("Could you switch it %s?" % want,
                      ("yes, it is %s now" % want, "no, the switch cannot be changed", "no, there is no such switch"))
         answers.append("  by hand -> %s" % answer)
+        answers.append("  phone's words after that: %s (reads as %s)" % (raw(), full_screen_reading(phone, dialer)))
+        if full_screen_reading(phone, dialer) != ("on" if on else "off"):
+            print("        WARNING: the phone still reports '%s'. The result of this part cannot"
+                  % full_screen_reading(phone, dialer))
+            print("        be trusted. It is noted in result.txt.")
+            answers.append("  WARNING: not in the wanted state, this part of the result cannot be trusted")
     progress["fsi_changed"] = True
 
 
@@ -1174,6 +1196,12 @@ def run_steps(phone, args, steps, directory, answers, progress):
             print("          Full-screen notifications?")
             print("       c) Is its switch ON or OFF under Settings > Apps > that app > Notifications?")
             print("       The next three questions ask for a), b) and c).")
+        elif kind == "phoneapp-after":
+            # the time of Android's last refusal shows whether this call was refused
+            lines = phone.phone_app_lines()
+            print("script: after this call the phone says:")
+            print("\n".join("          " + line for line in lines))
+            answers.append("after the call:\n" + "\n".join(lines))
         elif kind == "fsi":
             switch_full_screen(phone, step[1] == "on", answers, progress)
         elif kind == "set":
