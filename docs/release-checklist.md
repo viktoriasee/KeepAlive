@@ -21,6 +21,18 @@ PATH, and runs on Windows, Linux and macOS. It
 - samples the prompt, the alarm service and the app's alarm players once a second and
   saves the dumps under `hw-results/` (`record`).
 
+The quickest way through the list is the guided mode. It does what it can, tells you
+what to do by hand and asks what you saw and heard:
+
+```
+python scripts/hw_test.py doctor            # what is missing, and how to fix it
+python scripts/hw_test.py cases             # the guided cases
+python scripts/hw_test.py run SND-04-silent # one case, step by step
+```
+
+Your answers are saved as `result.txt` next to the recordings. The tables below are
+the reference for what each case expects.
+
 It does not hear anything, cannot ring the phone and cannot start a prompt: the app's
 receivers are not exported, so the prompt has to come from a real check period.
 Listening, calling from a second phone, unlocking and reading the SMS stay with you.
@@ -65,6 +77,7 @@ unlock also answers it (STP-03), so leave the phone locked while a case runs.
 | SND-03, SND-04 | Normal, headset connected | `set ringer normal`, cycle | As above | As above |
 | SND-06 | Alarm volume zero, normal mode | `set alarm-volume 0`, cycle | The notification sound plays instead of the alarm | `record` shows the fallback |
 | SND-06 | Alarm volume zero, silent mode | Both, cycle | Silent. Note whether anything warns the user | `record` shows the fallback |
+| SND-03 | Normal, headset connected | `run SND-HEADSET`: alarm volume up, then media volume up | The speaker rings too. Record which volume makes the headset louder | Sets and prints both volumes |
 | SND-01 | Any of the above | Let the prompt ring for three minutes | The sound repeats until answered | `record SND-01 180` |
 
 ### Stopping the alarm
@@ -86,7 +99,7 @@ A second phone calls the test phone while the prompt rings and the phone is lock
 | ID | Steps | Expected | Script |
 | --- | --- | --- | --- |
 | KEEP-05, CAL-01 | Call, let it ring | The alarm stops, the prompt steps aside, the call screen shows the caller | `record CAL-01 90` across the call: prompt goes and comes back |
-| CAL-02 | Answer without unlocking (Fossify Phone and the stock phone app) | The call can be answered without PIN or fingerprint, as without a prompt | - |
+| CAL-02 | `run CAL-02`: the same call with the phone app's full-screen notifications off, then on. Note the phone app and its version | With the permission on, the call can be answered without PIN or fingerprint, as without a prompt. With it off, record what is in front | `state` names the phone app, its version and both notification settings |
 | CAL-01 | Hang up | The prompt and the alarm come back | Same recording |
 | CAL-03 | Call again, unlock during the call | The hang-up button is never covered | - |
 

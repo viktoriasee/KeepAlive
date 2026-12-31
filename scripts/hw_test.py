@@ -39,6 +39,7 @@ LOGCAT_TAGS = re.compile(
     r"AreYouThere|AlarmSound|AlarmReceiver|DoAlertCheck|AlertService|BootBroadcastReceiver|SmsAlertSender"
 )
 STREAM_ALARM = "4"
+STREAM_MUSIC = "3"
 
 PROMPT_NONE = "none"
 PROMPT_APP_SOUND = "posted, the app owns the sound (alarm)"
@@ -118,9 +119,9 @@ def parse_appop(appops_get):
     if not first:
         return "unknown"
     if first.startswith("No operations"):
-        # nothing was ever set for the app: Android applies its default, which for
-        #  these special accesses normally means off
-        return "never set (Android's default, normally off: check on the phone)"
+        # nothing was ever set for the app: Android applies its default, which
+        #  differs per access and per way of installing
+        return "never set (Android's default applies: check on the phone)"
     return first
 
 
@@ -247,6 +248,30 @@ class Phone:
     def lock_state(self):
         return parse_lock_state(self.shell("dumpsys", "window"))
 
+    def stream_volume(self, stream):
+        out = self.shell("cmd", "media_session", "volume", "--stream", stream, "--get")
+        for line in out.splitlines():
+            if "volume is" in line.lower():
+                return line[line.lower().index("volume is"):].strip()
+        return "unknown"
+
+    def phone_app_lines(self):
+        """The default phone app and the two settings that decide how it shows a call."""
+        dialer = ""
+        for line in self.shell("cmd", "telecom", "get-default-dialer").splitlines():
+            if re.fullmatch(r"[A-Za-z0-9_.]+", line.strip()) and "." in line:
+                dialer = line.strip()
+        if not dialer:
+            return ["phone app:      unknown (look under Settings > Apps > Default apps)"]
+        dump = self.shell("dumpsys", "package", dialer)
+        version = re.search(r"versionName=(\S+)", dump)
+        return [
+            "phone app:      %s, version %s" % (dialer, version.group(1) if version else "unknown"),
+            "  full-screen notifications: %s"
+            % parse_appop(self.shell("cmd", "appops", "get", dialer, "USE_FULL_SCREEN_INTENT")),
+            "  notifications:             %s" % parse_permission(dump, "POST_NOTIFICATIONS"),
+        ]
+
     def state_lines(self):
         audio = self.dumpsys_audio()
         version = re.search(r"versionName=\S+", self.shell("dumpsys", "package", self.package))
@@ -267,7 +292,7 @@ class Phone:
             "call:           %s" % parse_call_state(self.shell("dumpsys", "telephony.registry")),
             "prompt:         %s" % self.prompt_state(),
             "alarm service:  %s" % self.alarm_service(),
-        ]
+        ] + self.phone_app_lines()
 
 
 # ---- commands ------------------------------------------------------------------------
@@ -279,21 +304,51 @@ def cmd_state(phone, args):
 
 def cmd_doctor(phone, args):
     cmd_state(phone, args)
+    todo = []
     print("\npermissions:")
     package_dump = phone.shell("dumpsys", "package", phone.package)
-    for permission in ("SEND_SMS", "POST_NOTIFICATIONS", "READ_PHONE_STATE", "CALL_PHONE"):
-        print("  %s: %s" % (permission, parse_permission(package_dump, permission)))
-    for label, op in (
-        ("usage access", "GET_USAGE_STATS"),
-        ("alarms & reminders", "SCHEDULE_EXACT_ALARM"),
-        ("display over other apps", "SYSTEM_ALERT_WINDOW"),
-        ("restricted settings", "ACCESS_RESTRICTED_SETTINGS"),
+    for permission, needed, remedy in (
+        ("SEND_SMS", True, "In KeepAlive add an SMS contact and allow SMS when asked."),
+        ("POST_NOTIFICATIONS", True, "In KeepAlive tap 'Grant permissions' and allow notifications."),
+        ("READ_PHONE_STATE", False, ""),
+        ("CALL_PHONE", False, ""),
     ):
-        print("  %s: %s" % (label, parse_appop(phone.shell("cmd", "appops", "get", phone.package, op))))
+        state = parse_permission(package_dump, permission)
+        print("  %s: %s%s" % (permission, state, "" if needed else " (only for a call contact)"))
+        if needed and state != "granted":
+            todo.append(remedy)
+    for label, op, needed, remedy in (
+        ("usage access", "GET_USAGE_STATS", True,
+         "In KeepAlive tap 'Grant permissions' and turn on usage access for KeepAlive."),
+        ("alarms & reminders", "SCHEDULE_EXACT_ALARM", True,
+         "Phone settings > Apps > Special app access > Alarms & reminders: allow KeepAlive."),
+        ("display over other apps", "SYSTEM_ALERT_WINDOW", False, ""),
+        ("restricted settings", "ACCESS_RESTRICTED_SETTINGS", False, ""),
+    ):
+        state = parse_appop(phone.shell("cmd", "appops", "get", phone.package, op))
+        print("  %s: %s" % (label, state))
+        if needed and "allow" not in state.split("never set")[0]:
+            todo.append(remedy)
     if phone.package in phone.shell("dumpsys", "deviceidle", "whitelist"):
         print("  battery optimisation: off for the app (good)")
     else:
         print("  battery optimisation: ON for the app (SET-03)")
+        todo.append(
+            "Phone settings > Apps > KeepAlive > App battery usage: choose Unrestricted. "
+            "Note for SET-03 whether the app asked for this by itself."
+        )
+
+    print("\nwhat to do:")
+    if todo:
+        for number, remedy in enumerate(todo, 1):
+            print("  %d. %s" % (number, remedy))
+        print(
+            "  If a switch is greyed out, the app was installed from a file: open the app info,\n"
+            "  tap the three dots and choose 'Allow restricted settings' (SET-04).\n"
+            "  Then run doctor again."
+        )
+    else:
+        print("  Nothing. The phone is ready: run 'cases' to see the guided tests.")
     print("\nA line this script could not read shows empty or 'unknown': check it on the phone.")
 
 
@@ -315,6 +370,10 @@ def cmd_set(phone, args):
         if not value.isdigit():
             raise Failure("alarm-volume needs a number")
         phone.shell("cmd", "media_session", "volume", "--stream", STREAM_ALARM, "--set", value)
+    elif what == "media-volume":
+        if not value.isdigit():
+            raise Failure("media-volume needs a number")
+        phone.shell("cmd", "media_session", "volume", "--stream", STREAM_MUSIC, "--set", value)
     elif what == "airplane":
         phone.shell("cmd", "connectivity", "airplane-mode", "enable" if value == "on" else "disable")
 
@@ -411,7 +470,10 @@ def cmd_snapshot(phone, args):
 
 
 def cmd_record(phone, args):
-    directory = result_dir(phone, args)
+    record_into(phone, args, result_dir(phone, args))
+
+
+def record_into(phone, args, directory):
     uid = phone.uid()
     state = "\n".join(phone.state_lines())
     write(directory / "state.txt", state + "\n")
@@ -450,6 +512,250 @@ def cmd_record(phone, args):
     print("saved to %s" % directory)
 
 
+# ---- guided runs ---------------------------------------------------------------------
+#
+# A case is a list of steps. The script does what it can and tells the tester what
+# is left to do by hand:
+#   ("do", text)            the tester does it and presses Enter
+#   ("ask", text)           the tester answers; the answer is saved as the result
+#   ("set", what, value)    as the set command
+#   ("lock",)  ("wait",)    lock the phone, wait for the prompt
+#   ("record", seconds)     as the record command
+#   ("poke", what)          as the poke command
+#   ("show",)               print the prompt and the alarm service
+#   ("snapshot",)           save the dumps
+
+SETUP_FIRST = ("do", "Check: test contacts only, check period 0.17 hours, waiting time 10 minutes, "
+               "monitoring on.")
+RING = [("lock",), ("wait",)]
+HEADSET_ON = ("do", "Connect the Bluetooth headset and leave it on the table, connected.")
+HEADSET_OFF = ("do", "Disconnect every headset.")
+ANSWER = ("do", "Answer the prompt with 'I'm OK'.")
+RESTORE = [("set", "ringer", "normal"), ("set", "dnd", "off")]
+
+CASES = {
+    "SETUP": ("SET-01 to SET-04 on a fresh install", [
+        ("do", "Install the build under test and open it. Do not grant anything yet."),
+        ("do", "Tap 'Grant permissions' once and answer every request that follows."),
+        ("ask", "SET-01: did the requests follow one another without a second tap?"),
+        ("do", "Add an SMS test contact, before any prompt has appeared."),
+        ("ask", "SET-02: was the SMS permission requested when you added the contact?"),
+        ("ask", "SET-04: was a permission blocked until 'Allow restricted settings', and did the app explain it?"),
+        ("ask", "SET-03: did the app ask to turn battery optimisation off?"),
+        ("do", "Set the check period to 0.17 hours and the waiting time to 10 minutes. Turn monitoring on."),
+        ("snapshot",),
+        ("do", "Now run 'doctor' and follow its list until it says 'Nothing'."),
+    ]),
+    "SND-02": ("Silent mode, no headset: the alarm rings", [
+        SETUP_FIRST, HEADSET_OFF, ("set", "ringer", "silent")] + RING + [
+        ("record", 60),
+        ("ask", "Did the speaker ring the whole time, and did the phone vibrate?"),
+        ANSWER] + RESTORE),
+    "SND-02-OFF": ("Silent mode with 'ring in silent mode' off: no sound", [
+        SETUP_FIRST, HEADSET_OFF,
+        ("do", "In KeepAlive's settings turn 'Sound the alarm in silent mode' off."),
+        ("set", "ringer", "silent")] + RING + [
+        ("record", 30),
+        ("ask", "Was the phone silent, with the prompt on the screen?"),
+        ANSWER,
+        ("do", "Turn 'Sound the alarm in silent mode' on again.")] + RESTORE),
+    "SND-04-SILENT": ("Silent mode with a headset: speaker and headset, no restarts", [
+        SETUP_FIRST, HEADSET_ON, ("set", "ringer", "silent")] + RING + [
+        ("do", "Listen for two minutes: speaker, headset, and whether the sound restarts."),
+        ("record", 120),
+        ("ask", "Did the speaker play?"),
+        ("ask", "Did the headset play?"),
+        ("ask", "Was the sound continuous, without restarts or stutter?"),
+        ANSWER] + RESTORE),
+    "SND-04-NORMAL": ("Normal mode with a headset: speaker and headset, no restarts", [
+        SETUP_FIRST, HEADSET_ON, ("set", "ringer", "normal")] + RING + [
+        ("do", "Listen for two minutes: speaker, headset, and whether the sound restarts."),
+        ("record", 120),
+        ("ask", "Did the speaker play?"),
+        ("ask", "Did the headset play?"),
+        ("ask", "Was the sound continuous, without restarts or stutter?"),
+        ANSWER]),
+    "SND-06": ("Alarm volume zero: the notification sound takes over", [
+        SETUP_FIRST, HEADSET_OFF,
+        ("do", "On the phone pull the alarm volume slider all the way down."),
+        ("show",),
+        ("ask", "Does the slider go to zero? (If 'state' still shows 1, it does not: stop here.)")] + RING + [
+        ("record", 30),
+        ("ask", "What did you hear, and did anything warn you that alarms are muted?"),
+        ANSWER,
+        ("do", "Put the alarm volume back.")]),
+    "STP": ("STP-01, STP-02, SND-05: nothing but an answer stops the alarm", [
+        SETUP_FIRST, HEADSET_OFF, ("set", "ringer", "normal")] + RING + [
+        ("poke", "volume"),
+        ("do", "Press the real volume keys as well."),
+        ("ask", "STP-01: did the alarm keep ringing?"),
+        ("poke", "shade"),
+        ("do", "Pull the notification shade down by hand and tap the prompt's notification area."),
+        ("ask", "STP-02: did the alarm keep ringing?"),
+        ("poke", "notification"),
+        ("do", "Let another app notify: send yourself a message."),
+        ("ask", "SND-05: did the alarm keep ringing?"),
+        ANSWER]),
+    "STP-03": ("Unlocking ends the prompt at once", [
+        SETUP_FIRST,
+        ("do", "In KeepAlive make sure no apps to monitor are selected.")] + RING + [
+        ("do", "Unlock the phone with fingerprint or PIN. Do not tap 'I'm OK'."),
+        ("show",),
+        ("ask", "Did the prompt and the sound end at once?"),
+        ("do", "Lock the phone and wait 12 minutes."),
+        ("ask", "Did any alert SMS go out? (It must not.)")]),
+    "CAL-01": ("A call during the prompt: KEEP-05, CAL-01, CAL-02, CAL-03", [
+        SETUP_FIRST, HEADSET_OFF, ("set", "ringer", "normal"),
+        ("do", "Have a second phone ready to call this one.")] + RING + [
+        ("do", "Call the test phone now and let it ring. Press Enter as soon as it rings."),
+        ("record", 20),
+        ("ask", "KEEP-05: did the alarm stop when the call came in?"),
+        ("ask", "CAL-01: is the caller shown clearly, not blurred behind the prompt?"),
+        ("ask", "CAL-02: can you answer without PIN or fingerprint? Which phone app?"),
+        ("do", "Hang up on both phones."),
+        ("record", 30),
+        ("ask", "CAL-01: did the prompt and the alarm come back after the call?"),
+        ("do", "Call again, answer, and unlock the phone during the call."),
+        ("ask", "CAL-03: is the hang-up button visible and usable the whole time?"),
+        ("do", "Hang up."),
+        ANSWER]),
+    "CAL-02": ("A call with the phone app's full-screen notifications off, then on", [
+        SETUP_FIRST, HEADSET_OFF, ("set", "ringer", "normal"),
+        ("show",),
+        ("do", "Compare the three lines above with the phone: Settings > Apps > Special app access > "
+               "Full-screen notifications, and the phone app's notification switch."),
+        ("ask", "Phone app and version as shown on the phone (for example Fossify Phone 1.11.1)?"),
+        ("ask", "Full-screen notifications for the phone app: allowed or not, as shown on the phone?"),
+        ("ask", "Normal notifications for the phone app: allowed or not?"),
+        ("do", "Part 1. Turn the phone app's full-screen notifications OFF. Leave its notifications on."),
+        ("do", "Have a second phone ready to call this one.")] + RING + [
+        ("do", "Call the test phone now and let it ring. Press Enter as soon as it rings."),
+        ("record", 20),
+        ("ask", "OFF: what is in front? (call screen, the pre-warning, Android's unlock prompt, blurred caller)"),
+        ("ask", "OFF: can you answer the call without PIN or fingerprint?"),
+        ("ask", "OFF: go back once, then once more. What does each back gesture lead to?"),
+        ("do", "Hang up on both phones. Answer the prompt with 'I'm OK' if it is still up."),
+        ("do", "Part 2. Turn the phone app's full-screen notifications ON."),
+        ("show",)] + RING + [
+        ("do", "Call the test phone now and let it ring. Press Enter as soon as it rings."),
+        ("record", 20),
+        ("ask", "ON: what is in front?"),
+        ("ask", "ON: can you answer the call without PIN or fingerprint?"),
+        ("do", "Hang up on both phones."),
+        ("record", 30),
+        ("ask", "ON: did the pre-warning and the alarm come back after the call?"),
+        ANSWER,
+        ("do", "Put full-screen notifications back the way you normally have them.")]),
+    "SND-HEADSET": ("Headset: does the speaker ring too, and what makes the headset louder", [
+        SETUP_FIRST, HEADSET_ON, ("set", "ringer", "normal"),
+        ("set", "alarm-volume", "2"), ("set", "media-volume", "3")] + RING + [
+        ("show",),
+        ("record", 30),
+        ("ask", "Does the phone's speaker ring while the headset is connected?"),
+        ("ask", "Does the headset play? How loud, roughly (quiet, medium, loud)?"),
+        ("do", "Hold the headset to your ear. The script now turns the ALARM volume up."),
+        ("set", "alarm-volume", "7"),
+        ("show",),
+        ("ask", "Alarm volume up: did the headset get louder? Did the speaker?"),
+        ("do", "Keep listening. The script now turns the MEDIA volume up as well."),
+        ("set", "media-volume", "25"),
+        ("show",),
+        ("ask", "Media volume up: did the headset get louder? Did the speaker?"),
+        ("record", 30),
+        ANSWER,
+        ("set", "media-volume", "5"),
+        ("do", "Set the alarm and media volume back to what you normally use.")]),
+    "CON-02": ("After the waiting time: CON-02 and PST-01", [
+        SETUP_FIRST,
+        ("do", "Set up two enabled test contacts and one disabled one. Have their phones at hand.")] + RING + [
+        ("do", "Do not answer. Wait for the waiting time to run out (10 minutes), then press Enter."),
+        ("snapshot",),
+        ("ask", "CON-02: how many alert SMS did each contact get? (Enabled: one each. Disabled: none.)"),
+        ("ask", "PST-01: what does the phone show and play after the alert?"),
+        ("do", "Unlock the phone and turn monitoring on again.")]),
+    "SYS-02": ("Airplane mode when the alert is due (needs USB, not Wi-Fi debugging)", [
+        SETUP_FIRST] + RING + [
+        ("set", "airplane", "on"),
+        ("do", "Do not answer. Wait until the waiting time has run out, plus five minutes."),
+        ("snapshot",),
+        ("ask", "What does the phone show while it cannot send?"),
+        ("set", "airplane", "off"),
+        ("do", "Wait five minutes."),
+        ("snapshot",),
+        ("ask", "Did the alert SMS arrive after the network came back, or were you told it failed?"),
+        ("do", "Unlock the phone and turn monitoring on again.")]),
+    "SYS-01": ("Reboot: the prompt before the first unlock", [
+        SETUP_FIRST,
+        ("do", "Restart the phone by hand. Do NOT unlock it. Leave it for 12 minutes."),
+        ("ask", "Did the prompt appear and ring before the first unlock?"),
+        ("show",),
+        ("ask", "Did the line above show a state, or did adb not answer before the unlock?"),
+        ("do", "Unlock the phone."),
+        ("ask", "Was the prompt answered by the unlock, with no alert SMS afterwards?"),
+        ("snapshot",)]),
+}
+
+
+def cmd_cases(phone, args):
+    print("Guided cases. Start one with: run ID\n")
+    for case_id, (title, _) in CASES.items():
+        print("  %-14s %s" % (case_id, title))
+    print("\nStart with SETUP on a fresh install. Each run asks what you saw and heard")
+    print("and saves your answers with the recordings.")
+
+
+def cmd_run(phone, args):
+    case_id = args.id.upper()
+    if case_id not in CASES:
+        raise Failure("no guided case '%s'. Run 'cases' for the list." % args.id)
+    title, steps = CASES[case_id]
+    args.id = case_id
+    directory = result_dir(phone, args)
+    answers = ["%s: %s" % (case_id, title), "\n".join(phone.state_lines()), ""]
+
+    print("%s: %s" % (case_id, title))
+    print("%d steps. Ctrl+C stops the run.\n" % len(steps))
+    for number, step in enumerate(steps, 1):
+        kind = step[0]
+        print("[%d/%d] " % (number, len(steps)), end="")
+        if kind == "do":
+            print("YOU: %s" % step[1])
+            input("       Press Enter when done. ")
+        elif kind == "ask":
+            answer = input("YOU: %s\n       Your answer (yes, no, or a note): " % step[1]).strip()
+            answers.append("%s\n  -> %s" % (step[1], answer or "(no answer)"))
+        elif kind == "set":
+            print("script: set %s %s" % (step[1], step[2]))
+            cmd_set(phone, argparse.Namespace(what=step[1], value=step[2]))
+        elif kind == "lock":
+            print("script: lock the phone")
+            cmd_lock(phone, args)
+        elif kind == "wait":
+            print("script: wait for the prompt (about 10 minutes)")
+            cmd_wait_prompt(phone, argparse.Namespace(minutes=30))
+        elif kind == "record":
+            print("script: record for %d s" % step[1])
+            record_into(phone, argparse.Namespace(id=case_id, seconds=step[1]), directory)
+        elif kind == "poke":
+            print("script: poke %s" % step[1])
+            cmd_poke(phone, argparse.Namespace(what=step[1]))
+        elif kind == "show":
+            print("script: prompt: %s; alarm service: %s" % (phone.prompt_state(), phone.alarm_service()))
+            print("        alarm %s; media %s"
+                  % (phone.stream_volume(STREAM_ALARM), phone.stream_volume(STREAM_MUSIC)))
+            line = "\n".join(phone.phone_app_lines())
+            print(line)
+            answers.append(line)
+        elif kind == "snapshot":
+            print("script: save the dumps")
+            save_dumps(phone, directory)
+        print()
+
+    write(directory / "result.txt", "\n".join(answers) + "\n")
+    print("Done. Your answers and the recordings are in %s" % directory)
+    print("Copy result.txt into the release issue.")
+
+
 # ---- main ----------------------------------------------------------------------------
 
 
@@ -474,9 +780,9 @@ def build_parser():
 
     set_ = commands.add_parser(
         "set",
-        help="ringer normal|vibrate|silent, dnd off|priority|alarms|none, alarm-volume N, airplane on|off",
+        help="ringer normal|vibrate|silent, dnd off|priority|alarms|none, alarm-volume N, media-volume N, airplane on|off",
     )
-    set_.add_argument("what", choices=("ringer", "dnd", "alarm-volume", "airplane"))
+    set_.add_argument("what", choices=("ringer", "dnd", "alarm-volume", "media-volume", "airplane"))
     set_.add_argument("value")
     set_.set_defaults(run=cmd_set)
 
@@ -499,6 +805,14 @@ def build_parser():
     record.add_argument("seconds", nargs="?", type=int, default=60)
     record.set_defaults(run=cmd_record)
 
+    commands.add_parser("cases", help="list the guided test cases").set_defaults(run=cmd_cases)
+
+    run = commands.add_parser(
+        "run", help="walk through a case step by step: the script says what to do and asks what you saw"
+    )
+    run.add_argument("id", help="case ID from 'cases', for example SND-04-silent")
+    run.set_defaults(run=cmd_run)
+
     snapshot = commands.add_parser("snapshot", help="save one dump of everything, without sampling")
     snapshot.add_argument("id", help="case ID, for example CON-02")
     snapshot.set_defaults(run=cmd_snapshot)
@@ -512,7 +826,8 @@ def main(argv=None):
     except Failure as failure:
         print("error: %s" % failure, file=sys.stderr)
         return 1
-    except KeyboardInterrupt:
+    except (KeyboardInterrupt, EOFError):
+        print("\nstopped")
         return 130
     return 0
 
