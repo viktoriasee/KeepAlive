@@ -32,7 +32,9 @@ python scripts/hw_test.py cases             # the guided cases
 python scripts/hw_test.py run SND-04-silent # one case, step by step
 ```
 
-Your answers are saved as `result.txt` next to the recordings. The tables below are
+Your answers are saved as `result.txt` next to the recordings. At the end the script
+saves KeepAlive's own debug log as well, or says how to copy it from the app: from a
+release build adb cannot read it. The tables below are
 the reference for what each case expects.
 
 It does not hear anything, cannot ring the phone and cannot start a prompt: the app's

@@ -1152,6 +1152,30 @@ def switch_overlay(phone, what, answers, progress):
             raise Failure("the access could not be granted, so this case cannot run. That is its result.")
 
 
+APP_LOG_FILES = ("files/app_debug_logs.txt",)
+
+
+def fetch_app_log(phone, directory):
+    """Save KeepAlive's own debug log next to the results, or say how to get it.
+
+    The log is in the app's private storage. adb can read it from a debug build only;
+    from a release build the tester copies it in the app.
+    """
+    for name in APP_LOG_FILES:
+        text = phone.shell("run-as", phone.package, "cat", name)
+        if text.strip() and "run-as:" not in text and "No such file" not in text:
+            write(directory / "keepalive-debug-log.txt", text)
+            print("KeepAlive's own debug log is saved as keepalive-debug-log.txt.")
+            return True
+    print("\nYOU: One more thing, KeepAlive's own debug log. It says what the app did during the")
+    print("       test, and the script cannot read it from this build:")
+    print("       1. Open KeepAlive > the three dots at the top right > Debug Logs.")
+    print("       2. Tap the copy button, and send the text to yourself (mail, a note).")
+    print("       3. Save it as keepalive-debug-log.txt in the folder named above, and pass it")
+    print("          on together with result.txt. Its times are in UTC.")
+    return False
+
+
 def ask(question, choices):
     """Put a question to the tester and return the answer as text.
 
@@ -1251,6 +1275,11 @@ def cmd_run(phone, args):
         write(directory / "result.txt", "\n".join(answers) + "\n")
         print("\nYour answers and the recordings are in %s" % directory)
         print("result.txt is the text to pass on (%s)." % outcome.split(":")[0])
+        if case_id != "SETUP":
+            try:
+                fetch_app_log(phone, directory)
+            except Exception:
+                pass
         if outcome != "finished":
             try:
                 up = phone.prompt_state() != PROMPT_NONE
