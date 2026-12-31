@@ -99,7 +99,7 @@ A second phone calls the test phone while the prompt rings and the phone is lock
 | ID | Steps | Expected | Script |
 | --- | --- | --- | --- |
 | KEEP-05, CAL-01 | Call, let it ring | The alarm stops, the prompt steps aside, the call screen shows the caller | `record CAL-01 90` across the call: prompt goes and comes back |
-| CAL-02 | `run CAL-02`: the same call with the phone app's full-screen notifications off, then on. Note the phone app and its version | With the permission on, the call can be answered without PIN or fingerprint, as without a prompt. With it off, record what is in front | `state` names the phone app, its version and both notification settings |
+| CAL-02 | `run CAL-02`: the same call with the phone app's full-screen notifications off, then on. Run it once per phone app: Fossify Phone and the phone app the system ships with | With the permission on, the call can be answered without PIN or fingerprint, as without a prompt. With it off, record what is in front | `state` names the phone app, its version and both notification settings |
 | CAL-01 | Hang up | The prompt and the alarm come back | Same recording |
 | CAL-03 | Call again, unlock during the call | The hang-up button is never covered | - |
 

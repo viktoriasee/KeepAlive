@@ -645,7 +645,9 @@ CASES = {
         ("record", 30),
         ("ask", "ON: did the pre-warning and the alarm come back after the call?"),
         ANSWER,
-        ("do", "Put full-screen notifications back the way you normally have them.")]),
+        ("do", "Put full-screen notifications back the way you normally have them."),
+        ("do", "To compare phone apps, change the default under Settings > Apps > Default apps > "
+               "Phone app and run CAL-02 again. Each run gets its own folder.")]),
     "SND-HEADSET": ("Headset: does the speaker ring too, and what makes the headset louder", [
         SETUP_FIRST, HEADSET_ON, ("set", "ringer", "normal"),
         ("set", "alarm-volume", "2"), ("set", "media-volume", "3")] + RING + [
@@ -709,7 +711,8 @@ def cmd_run(phone, args):
     if case_id not in CASES:
         raise Failure("no guided case '%s'. Run 'cases' for the list." % args.id)
     title, steps = CASES[case_id]
-    args.id = case_id
+    # the time keeps a second run of the same case, say with another phone app, apart
+    args.id = "%s-%s" % (case_id, datetime.now().strftime("%H%M"))
     directory = result_dir(phone, args)
     answers = ["%s: %s" % (case_id, title), "\n".join(phone.state_lines()), ""]
 
@@ -735,7 +738,7 @@ def cmd_run(phone, args):
             cmd_wait_prompt(phone, argparse.Namespace(minutes=30))
         elif kind == "record":
             print("script: record for %d s" % step[1])
-            record_into(phone, argparse.Namespace(id=case_id, seconds=step[1]), directory)
+            record_into(phone, argparse.Namespace(id=args.id, seconds=step[1]), directory)
         elif kind == "poke":
             print("script: poke %s" % step[1])
             cmd_poke(phone, argparse.Namespace(what=step[1]))
