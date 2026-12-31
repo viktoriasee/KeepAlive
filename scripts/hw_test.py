@@ -751,6 +751,7 @@ def record_into(phone, args, directory):
 #   ("ask", text, choices, key)  as above; later steps can use the answer under key
 #   ("set", what, value)    as the set command
 #   ("lock",)  ("wait",)    lock the phone, wait for the prompt
+#   ("answer",)             the tester answers the prompt; the script waits until it is gone
 #   ("pause", minutes, why) wait a fixed time, with a countdown
 #   ("record", seconds)     as the record command
 #   ("poke", what)          as the poke command
@@ -779,11 +780,12 @@ CALLER = (
     "only blurred or dimmed, behind what is on top",
     "not at all",
 )
-ANSWERABLE = (
-    "yes, at once: the answer button is there without doing anything first",
-    "yes, but only after going back (swiping away what is on top), without PIN or fingerprint",
+REACHED = (
+    "it was there at once, without doing anything first",
+    "after going back once",
+    "after going back twice",
     "only after unlocking with PIN or fingerprint",
-    "not at all",
+    "I never got to it",
 )
 HOW_LOUD = ("not at all", "quiet", "medium", "loud")
 LOUDER = ("louder", "unchanged", "quieter")
@@ -797,9 +799,32 @@ SETUP_FIRST = ("do", "Open KeepAlive on the phone and check four things. Nothing
                "         d) Monitoring is switched on.\n"
                "       If one of them is not so, set it now.")
 RING = [("lock",), ("wait",)]
+
+
+def call_steps(label):
+    """One call during the pre-warning, looked at in the order a tester can follow.
+
+    Voicemail ends a ringing call after a short while, so the tester may call again at
+    any point. Going back comes before unlocking: once unlocked, the rest cannot be seen.
+    """
+    return [
+        ("do", "Call the test phone from the second phone.\n"
+               "       Voicemail may take the call after a while. Whenever it stops ringing, just call\n"
+               "       again: every question is about a call that is ringing at that moment.\n"
+               "       Do NOT unlock with PIN or fingerprint until a question asks for it."),
+        ("snapshot",),
+        ("ask", "%s: while it rings, what is ON TOP, the thing you would touch first?" % label, ON_TOP),
+        ("ask", "%s: is the caller visible?" % label, CALLER),
+        ("ask", "%s: go back once (swipe back). Where does it lead?" % label, BACK),
+        ("ask", "%s: go back once more. Where does it lead?" % label, BACK),
+        ("ask", "%s: how did you get to a button that answers the call? Unlock with PIN or\n"
+                "       fingerprint only if going back twice did not get you there." % label, REACHED),
+        ("phoneapp-after",),
+        ("do", "End the call: hang up on the second phone."),
+    ]
 HEADSET_ON = ("headset", True)
 HEADSET_OFF = ("headset", False)
-ANSWER = ("do", "Answer the prompt with 'I'm OK'.")
+ANSWER = ("answer",)
 RESTORE = [("set", "ringer", "normal"), ("set", "dnd", "off")]
 
 CASES = {
@@ -881,17 +906,11 @@ CASES = {
         ("ask", "Did any alert SMS go out? (It must not.)")]),
     "CAL-01": ("A call during the prompt: KEEP-05, CAL-01, CAL-02, CAL-03", [
         SETUP_FIRST, HEADSET_OFF, ("set", "ringer", "normal"),
-        ("do", "Have a second phone ready to call this one.")] + RING + [
-        ("do", "Call the test phone now and let it ring. Press Enter as soon as it rings."),
-        ("record", 20),
+        ("do", "Have a second phone ready to call this one.")] + RING + call_steps("CAL-01/02") + [
         ("ask", "KEEP-05: did the alarm stop when the call came in?"),
-        ("ask", "CAL-01/02: while it rings, what is ON TOP, the thing you would touch first?", ON_TOP),
-        ("ask", "CAL-01/02: is the caller visible?", CALLER),
-        ("ask", "CAL-01/02: can you answer the call?", ANSWERABLE),
-        ("do", "Hang up on both phones."),
         ("record", 30),
         ("ask", "CAL-01: did the prompt and the alarm come back after the call?"),
-        ("do", "Call again, answer, and unlock the phone during the call."),
+        ("do", "Call again, answer the call, and unlock the phone during the call."),
         ("ask", "CAL-03: is the hang-up button visible and usable the whole time?"),
         ("do", "Hang up."),
         ANSWER]),
@@ -902,26 +921,9 @@ CASES = {
         ("ask", "b) The phone app's full-screen notifications switch:", SWITCH, "fsi_switch"),
         ("ask", "c) The phone app's normal notifications switch:", SWITCH),
         ("fsi", "off"),
-        ("do", "Have a second phone ready to call this one.")] + RING + [
-        ("do", "Call the test phone now and let it ring. Press Enter as soon as it rings."),
-        ("record", 20),
-        ("ask", "OFF: while it rings, what is ON TOP, the thing you would touch first?", ON_TOP),
-        ("ask", "OFF: is the caller visible?", CALLER),
-        ("ask", "OFF: can you answer the call?", ANSWERABLE),
-        ("ask", "OFF: go back once. Where does it lead?", BACK),
-        ("ask", "OFF: go back once more. Where does it lead?", BACK),
-        ("phoneapp-after",),
-        ("do", "Hang up on both phones. Answer the prompt with 'I'm OK' if it is still up."),
-        ("fsi", "on")] + RING + [
-        ("do", "Call the test phone now and let it ring. Press Enter as soon as it rings."),
-        ("record", 20),
-        ("ask", "ON: while it rings, what is ON TOP, the thing you would touch first?", ON_TOP),
-        ("ask", "ON: is the caller visible?", CALLER),
-        ("ask", "ON: can you answer the call?", ANSWERABLE),
-        ("ask", "ON: go back once. Where does it lead?", BACK),
-        ("ask", "ON: go back once more. Where does it lead?", BACK),
-        ("phoneapp-after",),
-        ("do", "Hang up on both phones."),
+        ("do", "Have a second phone ready to call this one.")] + RING + call_steps("OFF") + [
+        ANSWER,
+        ("fsi", "on")] + RING + call_steps("ON") + [
         ("record", 30),
         ("ask", "ON: did the pre-warning and the alarm come back after the call?"),
         ANSWER,
@@ -932,16 +934,7 @@ CASES = {
         ("phoneapp-after",),
         ("fsi", "on"),
         ("overlay", "on"),
-        ("do", "Have a second phone ready to call this one.")] + RING + [
-        ("do", "Call the test phone now and let it ring. Press Enter as soon as it rings."),
-        ("record", 20),
-        ("ask", "OVERLAY: while it rings, what is ON TOP, the thing you would touch first?", ON_TOP),
-        ("ask", "OVERLAY: is the caller visible?", CALLER),
-        ("ask", "OVERLAY: can you answer the call?", ANSWERABLE),
-        ("ask", "OVERLAY: go back once. Where does it lead?", BACK),
-        ("ask", "OVERLAY: go back once more. Where does it lead?", BACK),
-        ("phoneapp-after",),
-        ("do", "Hang up on both phones."),
+        ("do", "Have a second phone ready to call this one.")] + RING + call_steps("OVERLAY") + [
         ANSWER,
         ("overlay", "restore")]),
     "CAL-02-NOPROMPT": ("A call while KeepAlive's own full-screen prompt is switched off", [
@@ -950,16 +943,7 @@ CASES = {
         ("fsi", "on"),
         ("do", "In KeepAlive's settings switch 'Show full-screen Are you there? prompt' OFF.\n"
                "       The pre-warning then comes as a notification with the alarm, without its own screen."),
-        ("do", "Have a second phone ready to call this one.")] + RING + [
-        ("do", "Call the test phone now and let it ring. Press Enter as soon as it rings."),
-        ("record", 20),
-        ("ask", "NO PROMPT: while it rings, what is ON TOP, the thing you would touch first?", ON_TOP),
-        ("ask", "NO PROMPT: is the caller visible?", CALLER),
-        ("ask", "NO PROMPT: can you answer the call?", ANSWERABLE),
-        ("ask", "NO PROMPT: go back once. Where does it lead?", BACK),
-        ("ask", "NO PROMPT: go back once more. Where does it lead?", BACK),
-        ("phoneapp-after",),
-        ("do", "Hang up on both phones."),
+        ("do", "Have a second phone ready to call this one.")] + RING + call_steps("NO PROMPT") + [
         ANSWER,
         ("do", "In KeepAlive's settings switch 'Show full-screen Are you there? prompt' ON again.")]),
     "SND-HEADSET": ("Headset: does the speaker ring too, and what makes the headset louder", [
@@ -1176,6 +1160,57 @@ def fetch_app_log(phone, directory):
     return False
 
 
+# after an answer the app cannot post a new pre-warning sooner than its shortest check
+#  period of ten minutes. one that shows up earlier is the old one coming back
+EARLIEST_NEW_PROMPT_S = 5 * 60
+
+
+def poll(seconds, done, text):
+    """Wait until done() is true, at most the given time, with a running timer."""
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        if done():
+            status_line("")
+            print("\r", end="")
+            return True
+        status_line("%s (%s)" % (text, minutes_seconds(end - time.monotonic())))
+        time.sleep(1)
+    status_line("")
+    print("\r", end="")
+    return done()
+
+
+def wait_until_answered(phone, progress):
+    """Have the tester answer the pre-warning and see that it is really gone.
+
+    A pre-warning that is left up is found again by the next wait at once, and the
+    case would go on with the old one. During a call the app hides the pre-warning
+    and brings it back afterwards, so a hidden one is given time to return.
+    """
+    def call_over():
+        return parse_call_state(phone.shell("dumpsys", "telephony.registry")) != "in a call"
+
+    def up():
+        return phone.prompt_state() != PROMPT_NONE
+
+    if not call_over():
+        print("YOU: End the call first.")
+        poll(120, call_over, "waiting for the call to end")
+    if not up():
+        # hidden for a call, or already answered: look for a while before believing it
+        poll(25, up, "checking whether the pre-warning comes back after the call")
+    if up():
+        print("YOU: Answer the pre-warning now: tap 'I'm OK'. The script goes on by itself once")
+        print("       the pre-warning is gone. Nothing to press here.")
+        if not poll(300, lambda: not up(), "waiting for you to tap 'I'm OK'"):
+            print("       The script still sees a pre-warning. If it is gone on the phone, the script")
+            input("       is misreading it: press Enter to go on. ")
+        print("        %s: the pre-warning is answered." % clock())
+    else:
+        print("script: no pre-warning is up any more. Nothing to do.")
+    progress["answered_at"] = time.monotonic()
+
+
 def ask(question, choices):
     """Put a question to the tester and return the answer as text.
 
@@ -1345,6 +1380,8 @@ def run_steps(phone, args, steps, directory, answers, progress):
             print("script: after this call the phone says:")
             print("\n".join("          " + line for line in lines))
             answers.append("after the call:\n" + "\n".join(lines))
+        elif kind == "answer":
+            wait_until_answered(phone, progress)
         elif kind == "overlay":
             switch_overlay(phone, step[1], answers, progress)
         elif kind == "fsi":
@@ -1361,12 +1398,27 @@ def run_steps(phone, args, steps, directory, answers, progress):
         elif kind == "wait":
             print("script: wait for the pre-warning. Nothing to do for about 10 minutes:")
             print("        leave the phone locked and do not touch it.")
+            if phone.prompt_state() != PROMPT_NONE:
+                print("        A pre-warning is still up from before. It has to go first.")
+                wait_until_answered(phone, progress)
             require_monitoring(phone)
-            try:
-                cmd_wait_prompt(phone, argparse.Namespace(minutes=30))
-            except Failure:
-                answers.append(no_prompt_report(phone, directory))
-                raise
+            for attempt in range(3):
+                try:
+                    cmd_wait_prompt(phone, argparse.Namespace(minutes=30))
+                except Failure:
+                    answers.append(no_prompt_report(phone, directory))
+                    raise
+                since = time.monotonic() - progress.get("answered_at", -1e9)
+                # after two rounds the script takes the pre-warning as it is: it may be
+                #  misreading the phone, and must not hold the tester in a loop
+                if since >= EARLIEST_NEW_PROMPT_S or attempt == 2:
+                    break
+                print("        This one came %s after the last was answered. That is too soon for a new"
+                      % minutes_seconds(since))
+                print("        pre-warning: it is the old one coming back.")
+                answers.append("an old pre-warning came back %s after it was answered"
+                               % minutes_seconds(since))
+                wait_until_answered(phone, progress)
         elif kind == "record":
             print("script: record for %d s" % step[1])
             record_into(phone, argparse.Namespace(id=args.id, seconds=step[1]), directory)
