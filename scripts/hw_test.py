@@ -744,6 +744,7 @@ def record_into(phone, args, directory):
 #   ("ask", text)           a yes/no question; the answer is saved as the result
 #   ("ask", text, choices)  a question with its own answers to pick from
 #   ("ask", text, TEXT)     a question answered in the tester's own words
+#   ("ask", text, choices, key)  as above; later steps can use the answer under key
 #   ("set", what, value)    as the set command
 #   ("lock",)  ("wait",)    lock the phone, wait for the prompt
 #   ("pause", minutes, why) wait a fixed time, with a countdown
@@ -874,7 +875,7 @@ CASES = {
         SETUP_FIRST, HEADSET_OFF, ("set", "ringer", "normal"),
         ("phoneapp",),
         ("ask", "a) What is the phone app called on the phone, and which version is it?", TEXT),
-        ("ask", "b) The phone app's full-screen notifications switch:", SWITCH),
+        ("ask", "b) The phone app's full-screen notifications switch:", SWITCH, "fsi_switch"),
         ("ask", "c) The phone app's normal notifications switch:", SWITCH),
         ("fsi", "off"),
         ("do", "Have a second phone ready to call this one.")] + RING + [
@@ -951,6 +952,68 @@ CASES = {
         ("ask", "Was the prompt answered by the unlock, with no alert SMS afterwards?"),
         ("snapshot",)]),
 }
+
+
+def full_screen_reading(phone, dialer):
+    """'on', 'off' or 'unset': the phone app's full-screen notifications as adb reports them."""
+    modes = re.findall(
+        r"USE_FULL_SCREEN_INTENT: (\w+)",
+        phone.shell("cmd", "appops", "get", dialer, "USE_FULL_SCREEN_INTENT"),
+    )
+    if any(mode in ("ignore", "deny", "errored") for mode in modes):
+        return "off"
+    return "on" if "allow" in modes else "unset"
+
+
+def switch_full_screen(phone, on, answers, progress):
+    """Bring the phone app's full-screen notifications to on or off.
+
+    The tester is only asked to act when the phone does not end up as wanted. What
+    the tester saw on the phone earlier in the run is taken into account.
+    """
+    want = "ON" if on else "OFF"
+    where = "Settings > Apps > Special app access > Full-screen notifications"
+    dialer = phone.default_dialer()
+    seen = progress.get("fsi_switch", "")              # the tester's answer to question b)
+    seen_greyed = seen.startswith("greyed out")
+    seen_as_wanted = seen in ("on" if on else "off", "greyed out, shown as %s" % ("on" if on else "off"))
+
+    if not dialer:
+        answers.append("full-screen notifications: %s, by hand" % want)
+        if seen_as_wanted and not progress.get("fsi_changed"):
+            print("script: full-screen notifications are already %s, as you saw. Nothing to do." % want)
+            return
+        print("YOU: The script does not know the phone app, so do this by hand:")
+        print("       %s. Switch the phone app %s." % (where, want))
+        input("       Press Enter when the switch is %s. " % want)
+        progress["fsi_changed"] = True
+        return
+
+    before = full_screen_reading(phone, dialer)
+    phone.shell("cmd", "appops", "set", dialer, "USE_FULL_SCREEN_INTENT", "allow" if on else "ignore")
+    after = full_screen_reading(phone, dialer)
+    took = after == ("on" if on else "off")
+    answers.append("full-screen notifications: wanted %s, phone reported %s before and %s after the script"
+                   % (want, before, after))
+
+    if took and seen_as_wanted and not progress.get("fsi_changed"):
+        print("script: full-screen notifications for the phone app are %s, as you saw on the phone;" % want)
+        print("        the script has made sure of it. Nothing to do.")
+    elif took and seen_greyed:
+        print("script: full-screen notifications for the phone app are now %s for Android." % want)
+        print("        You saw the switch greyed out, so it may still look the same on the phone")
+        print("        and cannot be changed there. Nothing to do.")
+    elif took:
+        print("script: switched full-screen notifications for the phone app %s; the phone confirms." % want)
+        print("        Nothing to do. (To see it: %s.)" % where)
+    else:
+        print("script: tried to switch full-screen notifications for the phone app %s, but the phone" % want)
+        print("        still reports '%s'." % after)
+        print("YOU: Switch it %s by hand: %s > the phone app." % (want, where))
+        answer = ask("Could you switch it %s?" % want,
+                     ("yes, it is %s now" % want, "no, the switch is greyed out", "no, there is no such switch"))
+        answers.append("  by hand -> %s" % answer)
+    progress["fsi_changed"] = True
 
 
 def ask(question, choices):
@@ -1073,7 +1136,10 @@ def run_steps(phone, args, steps, directory, answers, progress):
             input("       Press Enter when done. ")
         elif kind == "ask":
             choices = step[2] if len(step) > 2 else YES_NO
-            answers.append("%s\n  -> %s" % (step[1], ask(step[1], choices)))
+            answer = ask(step[1], choices)
+            answers.append("%s\n  -> %s" % (step[1], answer))
+            if len(step) > 3:
+                progress[step[3]] = answer
         elif kind == "headset":
             wanted = step[1]
             print("YOU: %s" % ("Connect the Bluetooth headset and leave it on the table, connected."
@@ -1101,26 +1167,7 @@ def run_steps(phone, args, steps, directory, answers, progress):
             print("       c) Is its switch ON or OFF under Settings > Apps > that app > Notifications?")
             print("       The next three questions ask for a), b) and c).")
         elif kind == "fsi":
-            on = step[1] == "on"
-            dialer = phone.default_dialer()
-            if dialer:
-                print("script: switch full-screen notifications %s for the PHONE APP (%s)"
-                      % ("ON" if on else "OFF", dialer))
-                phone.shell("cmd", "appops", "set", dialer, "USE_FULL_SCREEN_INTENT",
-                            "allow" if on else "ignore")
-                line = "\n".join(phone.phone_app_lines())
-                print(line)
-                answers.append("full-screen notifications switched %s by the script:\n%s" % (step[1], line))
-                print("YOU: Check that the phone agrees: Settings > Apps > Special app access >")
-                print("       Full-screen notifications. The phone app's switch must now be %s."
-                      % ("ON" if on else "OFF"))
-                print("       If it is not, switch it %s by hand." % ("ON" if on else "OFF"))
-            else:
-                answers.append("full-screen notifications switched %s by hand" % step[1])
-                print("YOU: The script does not know the phone app, so do this by hand:")
-                print("       Settings > Apps > Special app access > Full-screen notifications.")
-                print("       Switch the phone app %s." % ("ON" if on else "OFF"))
-            input("       Press Enter when the switch is %s. " % ("ON" if on else "OFF"))
+            switch_full_screen(phone, step[1] == "on", answers, progress)
         elif kind == "set":
             print("script: set %s %s" % (step[1], step[2]))
             cmd_set(phone, argparse.Namespace(what=step[1], value=step[2]))
