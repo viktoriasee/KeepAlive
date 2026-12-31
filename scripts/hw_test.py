@@ -924,6 +924,32 @@ def ask(question, choices):
         print("       There is no answer %d." % number)
 
 
+def no_prompt_report(phone, directory):
+    """What the phone says when the pre-warning did not come, printed and saved."""
+    save_dumps(phone, directory)
+    notifications = [
+        line.strip() for line in phone.dumpsys_notification().splitlines()
+        if "NotificationRecord" in line and phone.package in line
+    ]
+    alarms = [
+        line.strip() for line in phone.shell("dumpsys", "alarm").splitlines()
+        if phone.package in line
+    ]
+    write(directory / "alarms.txt", "\n".join(alarms) + "\n")
+    lines = ["No pre-warning was seen by the script. The phone says:"]
+    lines.append("  notifications of the app: %d" % len(notifications))
+    lines += ["    " + line[:200] for line in notifications[:6]]
+    lines.append("  alarms the app has set: %d" % len(alarms))
+    lines += ["    " + line[:200] for line in alarms[:6]]
+    print("\n".join(lines))
+    print("\nTwo things decide what went wrong:")
+    print("  1. Did the PHONE show or sound a pre-warning in this time? If yes, the script")
+    print("     failed to see it: send the lines above.")
+    print("  2. If not: open KeepAlive. What does the main screen say about the next check,")
+    print("     and is the check period really 0.17 hours?")
+    return "\n".join(lines)
+
+
 def cmd_cases(phone, args):
     print("Guided cases. Start one with: run ID\n")
     for case_id, (title, _) in CASES.items():
@@ -956,8 +982,29 @@ def cmd_run(phone, args):
                 "once" if waits == 1 else "%d times" % waits)
         )
     print()
+    progress = {"step": 0}
+    try:
+        run_steps(phone, args, steps, directory, answers, progress)
+        outcome = "finished"
+    except (Failure, KeyboardInterrupt, EOFError) as stop:
+        outcome = "STOPPED at step %d of %d: %s" % (
+            progress["step"], len(steps), stop if isinstance(stop, Failure) else "stopped by the tester")
+        raise
+    finally:
+        # also when the run stops early: the answers given so far are kept
+        if "outcome" not in locals():
+            outcome = "STOPPED at step %d of %d by an error of the script" % (progress["step"], len(steps))
+        answers.append("\nrun %s at %s" % (outcome, clock()))
+        write(directory / "result.txt", "\n".join(answers) + "\n")
+        print("\nYour answers and the recordings are in %s" % directory)
+        print("result.txt is the text to pass on (%s)." % outcome.split(":")[0])
+
+
+def run_steps(phone, args, steps, directory, answers, progress):
+    case_id = args.id
     for number, step in enumerate(steps, 1):
         kind = step[0]
+        progress["step"] = number
         print("[%d/%d %s] " % (number, len(steps), datetime.now().strftime("%H:%M")), end="")
         if kind == "do":
             print("YOU: %s" % step[1])
@@ -1024,7 +1071,11 @@ def cmd_run(phone, args):
         elif kind == "wait":
             print("script: wait for the pre-warning. Nothing to do for about 10 minutes:")
             print("        leave the phone locked and do not touch it.")
-            cmd_wait_prompt(phone, argparse.Namespace(minutes=30))
+            try:
+                cmd_wait_prompt(phone, argparse.Namespace(minutes=30))
+            except Failure:
+                answers.append(no_prompt_report(phone, directory))
+                raise
         elif kind == "record":
             print("script: record for %d s" % step[1])
             record_into(phone, argparse.Namespace(id=args.id, seconds=step[1]), directory)
@@ -1043,9 +1094,6 @@ def cmd_run(phone, args):
             save_dumps(phone, directory)
         print()
 
-    write(directory / "result.txt", "\n".join(answers) + "\n")
-    print("Done. Your answers and the recordings are in %s" % directory)
-    print("Copy result.txt into the release issue.")
 
 
 # ---- main ----------------------------------------------------------------------------
