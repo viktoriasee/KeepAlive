@@ -515,7 +515,7 @@ def cmd_prepare(phone, args):
             print("  - %s" % remedy)
         if not unrestricted:
             print("  - Phone settings > Apps > KeepAlive > App battery usage: choose Unrestricted.")
-        print("  If a switch is greyed out, tap it once and close the 'Restricted setting' notice.")
+        print("  If a switch does not react, tap it once and close the 'Restricted setting' notice.")
         print("  Only then does KeepAlive's app info show three dots at the top right, with")
         print("  'Allow restricted settings'. Note what you saw for SET-04.")
     print("\nLeft for you, in KeepAlive (the script cannot change the app's own settings):")
@@ -755,7 +755,15 @@ def record_into(phone, args, directory):
 
 TEXT = "text"
 YES_NO = ("yes", "no")
-SWITCH = ("on", "off", "greyed out, shown as on", "greyed out, shown as off", "there is no such switch")
+# a switch that is off looks grey but can be tapped: that is "off". "locked" is a
+#  switch that does not react to a tap
+SWITCH = (
+    "on",
+    "off",
+    "locked on: shows on and cannot be changed",
+    "locked off: shows off and cannot be changed",
+    "there is no such switch",
+)
 IN_FRONT = (
     "the call screen, caller clearly visible",
     "the call screen, but blurred or behind something",
@@ -975,8 +983,8 @@ def switch_full_screen(phone, on, answers, progress):
     where = "Settings > Apps > Special app access > Full-screen notifications"
     dialer = phone.default_dialer()
     seen = progress.get("fsi_switch", "")              # the tester's answer to question b)
-    seen_greyed = seen.startswith("greyed out")
-    seen_as_wanted = seen in ("on" if on else "off", "greyed out, shown as %s" % ("on" if on else "off"))
+    seen_locked = seen.startswith("locked")
+    seen_as_wanted = seen == ("on" if on else "off") or seen.startswith("locked %s" % ("on" if on else "off"))
 
     if not dialer:
         answers.append("full-screen notifications: %s, by hand" % want)
@@ -999,9 +1007,9 @@ def switch_full_screen(phone, on, answers, progress):
     if took and seen_as_wanted and not progress.get("fsi_changed"):
         print("script: full-screen notifications for the phone app are %s, as you saw on the phone;" % want)
         print("        the script has made sure of it. Nothing to do.")
-    elif took and seen_greyed:
+    elif took and seen_locked:
         print("script: full-screen notifications for the phone app are now %s for Android." % want)
-        print("        You saw the switch greyed out, so it may still look the same on the phone")
+        print("        You saw the switch locked, so it may still look the same on the phone")
         print("        and cannot be changed there. Nothing to do.")
     elif took:
         print("script: switched full-screen notifications for the phone app %s; the phone confirms." % want)
@@ -1011,7 +1019,7 @@ def switch_full_screen(phone, on, answers, progress):
         print("        still reports '%s'." % after)
         print("YOU: Switch it %s by hand: %s > the phone app." % (want, where))
         answer = ask("Could you switch it %s?" % want,
-                     ("yes, it is %s now" % want, "no, the switch is greyed out", "no, there is no such switch"))
+                     ("yes, it is %s now" % want, "no, the switch cannot be changed", "no, there is no such switch"))
         answers.append("  by hand -> %s" % answer)
     progress["fsi_changed"] = True
 
