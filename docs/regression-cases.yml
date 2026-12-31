@@ -51,7 +51,7 @@ cases:
       a second player on the speaker (AlarmSound.alsoOnSpeaker); the fix of the test
       build of 30 Dec 2026 is not in this tree. An emulator has no second output, so
       a test in CI needs the choice of players to be a function that a unit test can
-      call. Until then scripts/hw-test.sh record counts the players on a phone.
+      call. Until then scripts/hw_test.py record counts the players on a phone.
     hardware: release-checklist.md, Sound
 
   - id: SND-05
@@ -222,7 +222,7 @@ cases:
     level: [H]
     coverage: hardware
     tests: []
-    note: The code has no handling of restricted settings. scripts/hw-test.sh doctor reports the app-op.
+    note: The code has no handling of restricted settings. scripts/hw_test.py doctor reports the app-op.
     hardware: release-checklist.md, Setup
 
   - id: SET-05

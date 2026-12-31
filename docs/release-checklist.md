@@ -10,7 +10,8 @@ release. Record the result of each case with its ID.
 
 ## What the script does and what it leaves to you
 
-[`scripts/hw-test.sh`](../scripts/hw-test.sh) needs only adb. It
+[`scripts/hw_test.py`](../scripts/hw_test.py) needs Python 3.8 or newer and adb on the
+PATH, and runs on Windows, Linux and macOS. It
 
 - checks the app's permissions and the phone's state (`doctor`, `state`),
 - sets ringer mode, Do Not Disturb, alarm volume and airplane mode (`set`),
@@ -36,17 +37,17 @@ is empty or wrong.
 3. Set the check period to 0.17 hours and the waiting time to 10 minutes, the shortest
    values the app accepts. Turn monitoring on.
 4. On GrapheneOS set the USB-C port to "On", or adb loses the phone when it locks (SYS-04).
-5. Run `scripts/hw-test.sh doctor`. Every permission must read granted or allow, and
+5. Run `python scripts/hw_test.py doctor`. Every permission must read granted or allow, and
    battery optimisation off.
 6. Pair the Bluetooth headset and leave it on the table, connected, for the headset cases.
 
 One cycle for a sound case:
 
-```bash
-scripts/hw-test.sh set ringer silent     # the state the case names
-scripts/hw-test.sh lock
-scripts/hw-test.sh wait-prompt           # about 10 minutes; do not unlock
-scripts/hw-test.sh record SND-02 60      # listen while it samples
+```
+python scripts/hw_test.py set ringer silent     # the state the case names
+python scripts/hw_test.py lock
+python scripts/hw_test.py wait-prompt           # about 10 minutes; do not unlock
+python scripts/hw_test.py record SND-02 60      # listen while it samples
 ```
 
 Answer the prompt with "I'm OK" to end a cycle, unless the case says otherwise. An
