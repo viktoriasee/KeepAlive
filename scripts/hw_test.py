@@ -529,19 +529,52 @@ def cmd_lock(phone, args):
     print("screen: %s" % phone.lock_state())
 
 
+def clock():
+    return datetime.now().strftime("%H:%M:%S")
+
+
+def minutes_seconds(seconds):
+    return "%d:%02d" % divmod(max(0, int(seconds)), 60)
+
+
+def status_line(text):
+    # rewrites one line in place, so the tester sees a running timer
+    print("\r        " + text.ljust(70), end="", flush=True)
+
+
 def cmd_wait_prompt(phone, args):
-    print(
-        "Waiting up to %d min for the prompt. Do not unlock the phone: an unlock answers it."
-        % args.minutes
-    )
-    deadline = time.monotonic() + args.minutes * 60
+    started = time.monotonic()
+    print("        Started at %s. The pre-warning is due about 10 minutes after the phone" % clock())
+    print("        was last used; the script gives up after %d minutes." % args.minutes)
+    print("        Do not unlock the phone: an unlock answers the pre-warning.")
+    deadline = started + args.minutes * 60
     while time.monotonic() < deadline:
         state = phone.prompt_state()
         if state != PROMPT_NONE:
-            print("%s prompt: %s" % (datetime.now().strftime("%H:%M:%S"), state))
+            status_line("")
+            print("\r        %s, after %s: the pre-warning is up. %s"
+                  % (clock(), minutes_seconds(time.monotonic() - started), state))
             return
-        time.sleep(5)
-    raise Failure("no prompt after %d min" % args.minutes)
+        # look at the phone every five seconds, move the timer every second
+        for _ in range(5):
+            status_line("waiting for %s, no pre-warning yet"
+                        % minutes_seconds(time.monotonic() - started))
+            time.sleep(1)
+    print()
+    raise Failure("no pre-warning after %d min. Is monitoring on in KeepAlive?" % args.minutes)
+
+
+def pause(minutes, why):
+    """Wait a fixed time with a countdown. Enter is not needed; Ctrl+C stops the run."""
+    seconds = minutes * 60
+    end = time.monotonic() + seconds
+    finish = datetime.fromtimestamp(time.time() + seconds).strftime("%H:%M:%S")
+    print("        Started at %s, goes on at %s. %s" % (clock(), finish, why))
+    while time.monotonic() < end:
+        status_line("%s left" % minutes_seconds(end - time.monotonic()))
+        time.sleep(1)
+    status_line("")
+    print("\r        %s: time is up." % clock())
 
 
 def cmd_poke(phone, args):
@@ -629,7 +662,10 @@ def record_into(phone, args, directory):
                 sorted(set(re.findall(r"piid:\d+", " ".join(players)))),
             )
         )
+        status_line("recording, %s left" % minutes_seconds(end - time.monotonic()))
         time.sleep(max(0.0, 1.0 - (time.monotonic() - started_at)))
+    status_line("")
+    print("\r", end="")
 
     rows = ["time\tprompt\tservice\tplayers_started\tplayer_ids"]
     rows += ["%s\t%s\t%s\t%d\t%s" % (t, p, s, n, " ".join(ids)) for t, p, s, n, ids in samples]
@@ -655,6 +691,7 @@ def record_into(phone, args, directory):
 #   ("ask", text, TEXT)     a question answered in the tester's own words
 #   ("set", what, value)    as the set command
 #   ("lock",)  ("wait",)    lock the phone, wait for the prompt
+#   ("pause", minutes, why) wait a fixed time, with a countdown
 #   ("record", seconds)     as the record command
 #   ("poke", what)          as the poke command
 #   ("show",)               print the prompt and the alarm service
@@ -760,7 +797,8 @@ CASES = {
         ("do", "Unlock the phone with fingerprint or PIN. Do not tap 'I'm OK'."),
         ("show",),
         ("ask", "Did the prompt and the sound end at once?"),
-        ("do", "Lock the phone and wait 12 minutes."),
+        ("lock",),
+        ("pause", 12, "Leave the phone locked: this is the time in which an alert would go out."),
         ("ask", "Did any alert SMS go out? (It must not.)")]),
     "CAL-01": ("A call during the prompt: KEEP-05, CAL-01, CAL-02, CAL-03", [
         SETUP_FIRST, HEADSET_OFF, ("set", "ringer", "normal"),
@@ -827,7 +865,7 @@ CASES = {
     "CON-02": ("After the waiting time: CON-02 and PST-01", [
         SETUP_FIRST,
         ("do", "Set up two enabled test contacts and one disabled one. Have their phones at hand.")] + RING + [
-        ("do", "Do not answer. Wait for the waiting time to run out (10 minutes), then press Enter."),
+        ("pause", 11, "Do not answer the pre-warning: the waiting time has to run out."),
         ("snapshot",),
         ("ask", "CON-02: how many alert SMS did the first enabled contact get?", ("none", "one", "more than one")),
         ("ask", "CON-02: how many did the second enabled contact get?", ("none", "one", "more than one")),
@@ -837,18 +875,19 @@ CASES = {
     "SYS-02": ("Airplane mode when the alert is due (needs USB, not Wi-Fi debugging)", [
         SETUP_FIRST] + RING + [
         ("set", "airplane", "on"),
-        ("do", "Do not answer. Wait until the waiting time has run out, plus five minutes."),
+        ("pause", 15, "Do not answer the pre-warning: the alert falls due while the phone is offline."),
         ("snapshot",),
         ("ask", "What does the phone show while it cannot send?", TEXT),
         ("set", "airplane", "off"),
-        ("do", "Wait five minutes."),
+        ("pause", 5, "The phone gets time to send what it could not send."),
         ("snapshot",),
         ("ask", "After the network came back:",
          ("the alert SMS arrived", "no SMS, but the phone said it failed", "no SMS and no message")),
         ("do", "Unlock the phone and turn monitoring on again.")]),
     "SYS-01": ("Reboot: the prompt before the first unlock", [
         SETUP_FIRST,
-        ("do", "Restart the phone by hand. Do NOT unlock it. Leave it for 12 minutes."),
+        ("do", "Restart the phone by hand. Do NOT unlock it. Press Enter once it shows the lock screen."),
+        ("pause", 12, "Do not unlock: the pre-warning should come before the first unlock."),
         ("ask", "Did the prompt appear and ring before the first unlock?"),
         ("show",),
         ("ask", "The line above, read before the unlock:",
@@ -918,7 +957,7 @@ def cmd_run(phone, args):
     print()
     for number, step in enumerate(steps, 1):
         kind = step[0]
-        print("[%d/%d] " % (number, len(steps)), end="")
+        print("[%d/%d %s] " % (number, len(steps), datetime.now().strftime("%H:%M")), end="")
         if kind == "do":
             print("YOU: %s" % step[1])
             input("       Press Enter when done. ")
@@ -978,6 +1017,9 @@ def cmd_run(phone, args):
         elif kind == "lock":
             print("script: lock the phone (the screen goes dark)")
             cmd_lock(phone, args)
+        elif kind == "pause":
+            print("script: wait %d minutes. Nothing to do." % step[1])
+            pause(step[1], step[2])
         elif kind == "wait":
             print("script: wait for the pre-warning. Nothing to do for about 10 minutes:")
             print("        leave the phone locked and do not touch it.")
