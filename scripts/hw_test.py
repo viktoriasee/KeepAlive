@@ -384,9 +384,62 @@ def battery_unrestricted(phone):
     return phone.package in phone.shell("dumpsys", "deviceidle", "whitelist")
 
 
+def parse_pending_alarms(dumpsys_alarm, package):
+    """The times of the alarms the app has waiting, as (datetime or None) per alarm.
+
+    Only entries of the form "Alarm{... package}" count: the same dump also names the
+    package in its statistics, long after monitoring was switched off.
+    """
+    lines = dumpsys_alarm.splitlines()
+    alarms = []
+    for index, line in enumerate(lines):
+        if "Alarm{" not in line or package not in line:
+            continue
+        when = None
+        for follow in lines[index:index + 6]:
+            match = re.search(r"origWhen[= ](\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})", follow)
+            if match:
+                when = datetime.strptime(match.group(1), "%Y-%m-%d %H:%M:%S")
+                break
+        alarms.append(when)
+    return alarms
+
+
+def pending_alarms(phone):
+    return parse_pending_alarms(phone.shell("dumpsys", "alarm"), phone.package)
+
+
 def monitoring_seems_on(phone):
-    # a pending alarm of the app means a check is scheduled
-    return phone.package in phone.shell("dumpsys", "alarm")
+    # a waiting alarm of the app means a check is scheduled
+    return bool(pending_alarms(phone))
+
+
+def next_check(phone):
+    """When the app's next alarm is due, or None when the phone does not say."""
+    times = [when for when in pending_alarms(phone) if when]
+    return min(times) if times else None
+
+
+def require_monitoring(phone):
+    """Before waiting for a pre-warning: make sure one can come at all."""
+    if not monitoring_seems_on(phone):
+        print("YOU: Monitoring seems to be OFF in KeepAlive: the app has no check scheduled, so no")
+        print("       pre-warning can come. (The app switches monitoring off by itself after an")
+        print("       alert has gone out.) Open KeepAlive and switch monitoring on.")
+        input("       Press Enter when it is on. ")
+        if not monitoring_seems_on(phone):
+            # the script may misread this phone: the tester's eyes decide
+            print("       The script still sees no scheduled check. It goes on because you say")
+            print("       monitoring is on. If no pre-warning comes, this is the reason to look at.")
+    due = next_check(phone)
+    if due:
+        minutes = (due - datetime.now()).total_seconds() / 60
+        print("        The app's next check is due at %s." % due.strftime("%H:%M"))
+        if minutes > 20:
+            raise Failure(
+                "the next check is %d minutes away. The check period in KeepAlive is not 0.17 hours:\n"
+                "       set it (and the waiting time to 10 minutes), then start the case again." % minutes
+            )
 
 
 def headset_connected(phone):
@@ -480,9 +533,7 @@ def precheck(phone, case_id):
             "the app lacks: %s.\n       Run 'prepare' first; the script grants them."
             % ", ".join(entry[0] for entry in missing)
         )
-    if not monitoring_seems_on(phone):
-        print("warning: no check is scheduled, monitoring seems to be off. In KeepAlive add a test")
-        print("         contact and switch monitoring on, or no pre-warning will come.\n")
+    require_monitoring(phone)
     phone.shell("cmd", "notification", "set_dnd", "off")
 
 
@@ -998,6 +1049,14 @@ def cmd_run(phone, args):
         write(directory / "result.txt", "\n".join(answers) + "\n")
         print("\nYour answers and the recordings are in %s" % directory)
         print("result.txt is the text to pass on (%s)." % outcome.split(":")[0])
+        if outcome != "finished":
+            try:
+                up = phone.prompt_state() != PROMPT_NONE
+            except Exception:
+                up = True
+            if up:
+                print("\nIMPORTANT: a pre-warning may still be up on the phone. Answer it with 'I'm OK'")
+                print("now. If nobody answers, the alert SMS goes out and monitoring switches off.")
 
 
 def run_steps(phone, args, steps, directory, answers, progress):
@@ -1071,6 +1130,7 @@ def run_steps(phone, args, steps, directory, answers, progress):
         elif kind == "wait":
             print("script: wait for the pre-warning. Nothing to do for about 10 minutes:")
             print("        leave the phone locked and do not touch it.")
+            require_monitoring(phone)
             try:
                 cmd_wait_prompt(phone, argparse.Namespace(minutes=30))
             except Failure:
