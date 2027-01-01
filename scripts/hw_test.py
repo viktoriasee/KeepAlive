@@ -802,7 +802,7 @@ SWITCH = (
 ON_TOP = (
     "the phone app's call screen",
     "KeepAlive's pre-warning",
-    "Android's unlock prompt (fingerprint or PIN)",
+    "Android's unlock prompt (fingerprint, PIN, pattern or password)",
     "the plain lock screen",
 )
 CALLER = (
@@ -814,7 +814,7 @@ REACHED = (
     "it was there at once, without doing anything first",
     "after going back once",
     "after going back twice",
-    "only after unlocking with PIN or fingerprint",
+    "only after unlocking the phone",
     "I never got to it",
 )
 HOW_LOUD = ("not at all", "quiet", "medium", "loud")
@@ -841,21 +841,22 @@ def call_steps(label):
         ("do", "Call the test phone from the second phone.\n"
                "       Voicemail may take the call after a while. Whenever it stops ringing, just call\n"
                "       again: every question is about a call that is ringing at that moment.\n"
-               "       Do NOT unlock with PIN or fingerprint until a question asks for it."),
+               "       Let it ring. Do NOT answer the call and do NOT unlock the phone (fingerprint, PIN,\n"
+               "       pattern or password) until a question asks for it."),
         ("snapshot",),
         ("ask", "%s: just before the call came in, the screen was" % label,
          ("dark", "on, showing the lock screen", "on, showing KeepAlive's pre-warning window")),
         ("ask", "%s: while it rings, what is ON TOP, the thing you would touch first?" % label, ON_TOP,
          "on_top"),
         # with the call screen on top there is nothing to swipe away: one question is left
-        ("ask-if", "on_top", True, "%s: tap the answer button. Does the call open without PIN or\n"
-                   "       fingerprint?" % label, YES_NO),
+        ("ask-if", "on_top", True, "%s: now answer the call: tap the answer button. Does the call\n"
+                   "       open without unlocking the phone?" % label, YES_NO),
         ("ask-if", "on_top", False, "%s: is the caller visible?" % label, CALLER),
         ("ask-if", "on_top", False, "%s: go back once (swipe back). Where does it lead?" % label, BACK),
         ("ask-if", "on_top", False, "%s: go back once more. Where does it lead?" % label, BACK),
         ("ask-if", "on_top", False,
-         "%s: how did you get to a button that answers the call? Unlock with PIN or\n"
-         "       fingerprint only if going back twice did not get you there." % label, REACHED),
+         "%s: how did you get to a button that answers the call? Unlock the phone\n"
+         "       only if going back twice did not get you there." % label, REACHED),
         ("phoneapp-after",),
         ("do", "End the call: hang up on the second phone."),
     ]
@@ -935,7 +936,7 @@ CASES = {
     "STP-03": ("Unlocking ends the prompt at once", [
         SETUP_FIRST,
         ("do", "In KeepAlive make sure no apps to monitor are selected.")] + RING + [
-        ("do", "Unlock the phone with fingerprint or PIN. Do not tap 'I'm OK'."),
+        ("do", "Unlock the phone the way you normally do. Do not tap 'I'm OK'."),
         ("show",),
         ("ask", "Did the prompt and the sound end at once?"),
         ("lock",),
