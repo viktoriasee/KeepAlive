@@ -382,6 +382,8 @@ class Phone:
             "do not disturb: %s" % parse_dnd_mode(self.shell("settings", "get", "global", "zen_mode")),
             "alarm volume:   %s" % self.alarm_volume(),
             "alarm output:   %s" % parse_alarm_output(audio),
+            "  steps per output, alarm stream: %s" % (parse_stream_levels(audio, "STREAM_ALARM") or "not listed"),
+            "  steps per output, media stream: %s" % (parse_stream_levels(audio, "STREAM_MUSIC") or "not listed"),
             "screen:         %s" % self.lock_state(),
             "call:           %s" % parse_call_state(self.shell("dumpsys", "telephony.registry")),
             "SIM:            %s" % {
