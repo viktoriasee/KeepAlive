@@ -146,7 +146,7 @@ A second phone calls the test phone while the prompt rings and the phone is lock
 | PST-01 | Same run | Record what the phone shows and plays after the alert (open decision) | `snapshot PST-01` |
 | SYS-02 | `set airplane on` before the waiting time runs out, off 15 minutes later | The SMS is sent once the network is back, or the user is told | `snapshot SYS-02` before and after |
 | SYS-07 | `run SYS-07`: no SIM, or the SIM switched off, Wi-Fi on | Open: record whether the app says that no alert SMS can be sent, before and after the waiting time | `state` reports the SIM |
-| SYS-02 | Radio on, no service (a shielded place) | As above | - |
+| SYS-02 | `run SYS-02-NOSERVICE`: radio on, but no network. In practice this needs a blockout (Faraday) bag, or a place known to have no reception | As above. Airplane mode does not stand in for this case | Dumps before and after; in a bag without a USB feed-through adb is lost meanwhile |
 
 ### Reboot
 
@@ -154,6 +154,7 @@ A second phone calls the test phone while the prompt rings and the phone is lock
 | --- | --- | --- |
 | SYS-01 | Monitoring on. Reboot, do not unlock, wait for the check period | The prompt appears and rings before the first unlock. Note whether adb answers at all before the unlock |
 | SYS-01 | Unlock after the prompt | The prompt is answered, no alert follows. The debug log shows the entries from before the unlock |
+| SYS-01 | `run SYS-01-ALERT`: reboot, never unlock, and let the waiting time run out as well. Needs a SIM without a PIN lock | The contact gets exactly one alert SMS, sent before the first unlock. This is the hard case for the permissions |
 
 ## Tier 3: occasionally
 

@@ -371,8 +371,14 @@ cases:
       - DoAlertCheckTest > direct boot periodic due shows notification and schedules final alarm
       - BootBroadcastReceiverTest > LOCKED_BOOT_COMPLETED while still locked runs doAlertCheck with saved stage
       - BootFlowInstrumentedTest > bootCompletedWithPendingDirectBootFlagAcknowledges
-    note: The receiver is driven with simulated boot intents. A real reboot is only tested by hand.
-    hardware: release-checklist.md, Reboot
+    note: >
+      The receiver is driven with simulated boot intents. A real reboot is only tested
+      by hand. Two hardware cases: the pre-warning before the first unlock, and the
+      alert SMS going out before the first unlock when the waiting time runs out as
+      well. The second is the hard one, because the phone's storage is still locked.
+      It needs a SIM without a PIN lock: a locked SIM cannot send at all, which the
+      app cannot help but the user should be told (see SYS-07).
+    hardware: release-checklist.md, Reboot (run SYS-01, SYS-01-ALERT)
 
   - id: SYS-02
     symptom: Network outage at the time of the alert
@@ -382,8 +388,11 @@ cases:
       - AlertSmsRetryTest > a text that failed is sent again and then left alone
       - AlertSmsRetryTest > it is retried until it goes through
       - AlertSmsRetryTest > retries end a day after the alert
-    note: The retry of #259 is unit-tested with faked send results. Airplane mode and no service are not told apart.
-    hardware: release-checklist.md, After the waiting time
+    note: >
+      The retry of #259 is unit-tested with faked send results. Airplane mode and no
+      service are not told apart. On a phone the second needs a blockout (Faraday) bag
+      or a place known to have no reception.
+    hardware: release-checklist.md, After the waiting time (run SYS-02, SYS-02-NOSERVICE)
 
   - id: SYS-07
     symptom: The app does not tell the user when there is no usable SIM

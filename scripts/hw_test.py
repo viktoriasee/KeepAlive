@@ -638,7 +638,7 @@ def precheck(phone, case_id):
             % ", ".join(entry[0] for entry in missing)
         )
     if sim_state(phone) == "none":
-        if case_id.startswith("CAL") or case_id in ("CON-02", "SYS-02"):
+        if case_id.startswith("CAL") or case_id in ("CON-02", "SYS-02", "SYS-02-NOSERVICE", "SYS-01-ALERT"):
             raise Failure(
                 "this phone has no usable SIM. It cannot be called and cannot send the alert SMS,\n"
                 "       so this case cannot run here. The sound cases can."
@@ -1316,6 +1316,24 @@ CASES = {
         ("ask", "What does the phone show and play after the waiting time ran out?", TEXT),
         ("ask", "Does anything tell the user that the alert was NOT sent?"),
         ("do", "Unlock the phone, put the SIM back if you took it out, and turn monitoring on again.")]),
+    "SYS-02-NOSERVICE": ("No service when the alert is due: radio on, but no network", [
+        SETUP_FIRST,
+        ("do", "Airplane mode is not the same as no service: here the radio stays on and finds no\n"
+               "       network. In practice this needs a blockout (Faraday) bag, or a place that is known\n"
+               "       to have no reception. A bag with a USB feed-through keeps adb; in a plain one the\n"
+               "       script loses the phone, which is fine: it only needs it before and after.\n"
+               "       Leave Wi-Fi as it is in daily use, and note whether it was on.")] + RING + [
+        ("snapshot",),
+        ("do", "Put the ringing phone into the bag, or take it to the place without reception.\n"
+               "       Do not answer the pre-warning. Press Enter when it is in there."),
+        ("pause", 15, "The alert falls due while the phone has no service."),
+        ("do", "Take the phone out, into reception. Do not unlock it yet. Reconnect the cable."),
+        ("pause", 5, "The phone gets time to send what it could not send."),
+        ("snapshot",),
+        ("ask", "After the phone had service again:",
+         ("the alert SMS arrived", "no SMS, but the phone said it failed", "no SMS and no message")),
+        ("ask", "What does the phone show about the alert?", TEXT),
+        ("do", "Unlock the phone and turn monitoring on again.")]),
     "SYS-02": ("Airplane mode when the alert is due (needs USB, not Wi-Fi debugging)", [
         SETUP_FIRST] + RING + [
         ("set", "airplane", "on"),
@@ -1328,7 +1346,7 @@ CASES = {
         ("ask", "After the network came back:",
          ("the alert SMS arrived", "no SMS, but the phone said it failed", "no SMS and no message")),
         ("do", "Unlock the phone and turn monitoring on again.")]),
-    "SYS-01": ("Reboot: the prompt before the first unlock", [
+    "SYS-01": ("Reboot: the prompt before the first unlock, answered by the unlock", [
         SETUP_FIRST,
         ("do", "Restart the phone by hand. Do NOT unlock it. Press Enter once it shows the lock screen."),
         ("pause", 12, "Do not unlock: the pre-warning should come before the first unlock."),
@@ -1339,6 +1357,26 @@ CASES = {
         ("do", "Unlock the phone."),
         ("ask", "Was the prompt answered by the unlock, with no alert SMS afterwards?"),
         ("snapshot",)]),
+    "SYS-01-ALERT": ("Reboot: the alert SMS goes out before the first unlock", [
+        SETUP_FIRST,
+        ("do", "This is the hard case for the permissions: before the first unlock the phone's\n"
+               "       storage is still locked, and the alert has to be sent all the same.\n"
+               "       It needs a SIM that works without its PIN after a restart: a SIM with a PIN lock\n"
+               "       stays locked until the PIN is entered, and then no SMS can go out at all.\n"
+               "       Have the contact's phone at hand."),
+        ("ask", "Does the SIM ask for a PIN after a restart?",
+         ("no, it has no PIN lock", "yes (then the alert cannot be sent: note it and go on)")),
+        ("do", "Restart the phone by hand. Do NOT unlock it. Press Enter once it shows the lock screen."),
+        ("pause", 12, "Do not unlock: the pre-warning should come before the first unlock."),
+        ("ask", "Did the prompt appear and ring before the first unlock?"),
+        ("pause", 12, "Still do not unlock or answer: the waiting time has to run out."),
+        ("ask", "Did the contact's phone get the alert SMS, with the test phone never unlocked?",
+         ("yes, one alert SMS", "yes, more than one", "no")),
+        ("ask", "What does the locked phone show and play now?", TEXT),
+        ("do", "Unlock the phone."),
+        ("snapshot",),
+        ("ask", "After the unlock: does the app say that the alert was sent, or that it failed?", TEXT),
+        ("do", "Turn monitoring on again.")]),
 }
 
 
