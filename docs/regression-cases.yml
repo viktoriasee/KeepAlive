@@ -43,12 +43,16 @@ cases:
       Test build of 30 Dec 2026 on a Pixel 6 (GrapheneOS, Android 17) with a Bluetooth
       headset: the speaker rings too, the sound is continuous, and Android lists one
       alarm player for the app. The speaker follows the alarm volume alone. The headset
-      depends on both volumes, the alarm volume more strongly: at alarm 7 of 7 it is at
-      medium loudness even at media 3 of 25, at alarm 1 it stays quiet even at media 25,
-      and with both low it is not audible. A clock alarm (com.android.deskclock 17)
-      behaves the same at all nine settings tried, so this is how Android plays an
-      alarm, not something KeepAlive does. On the locked phone only the media volume
-      (shown with a Bluetooth sign) can be changed by hand.
+      depends on both volumes: at alarm 7 of 7 it is at medium loudness even at media 3
+      of 25, at alarm 1 it stays quiet even at media 25, and with both low it is not
+      audible. A clock alarm (com.android.deskclock 17) behaves the same, twice over
+      nine settings, so this is how Android plays an alarm, not something KeepAlive
+      does. Android's own figures for those runs: the alarm stream's step for the
+      speaker followed the alarm volume set by the script (1, 4, 7), its step for the
+      headset stayed at 6 throughout, and the media stream's step for the headset
+      followed the media volume. Not checked: which of these the alarm slider in the
+      phone's settings moves while a headset is connected. On the locked phone only
+      the media volume (shown with a Bluetooth sign) can be changed by hand.
     hardware: release-checklist.md, Sound (run SND-HEADSET, SND-VOLUMES, SND-VOLUMES-CLOCK)
 
   - id: SND-04
