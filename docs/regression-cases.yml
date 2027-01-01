@@ -110,11 +110,27 @@ cases:
     hardware: release-checklist.md, Tier 3
 
   - id: SND-09
-    symptom: Hearing aids
-    level: []
-    coverage: n/a
+    symptom: Hearing aids, unknown whether the pre-warning reaches them
+    level: [H]
+    coverage: none
     tests: []
-    note: Known gap, no device.
+    status: planned
+    note: >
+      Planned, no device yet. A used hearing aid is enough, also one with a broken
+      microphone: streaming needs only its receiver and the radio. What to look for,
+      to be confirmed with the audiologist: (1) an ASHA device (Android's protocol
+      over Bluetooth Low Energy; for example older ReSound, Oticon, Starkey or Widex
+      models), which Android lists as a hearing aid and which has not been tested at
+      all; AlarmSound names this device type. (2) A device that uses classic
+      Bluetooth (Phonak, Unitron) connects like the headset already tested in SND-03
+      and adds little. (3) Bluetooth LE Audio devices are the newest and probably
+      need the Pixel 9. To test: pair under Settings > Accessibility > Hearing
+      devices, check with `state` that the alarm stream lists the hearing aid, then
+      run SND-VOLUMES-CLOCK and SND-VOLUMES. Android's audio routing for hearing
+      devices (ringtones and alarms, media, calls, system sounds, each to the hearing
+      device or the phone speaker) is a test factor of its own. Not known: whether
+      ASHA works on GrapheneOS as on stock Pixel OS.
+    hardware: release-checklist.md, Occasionally
 
   - id: STP-01
     symptom: A volume key silences the sound while the prompt and countdown stay
