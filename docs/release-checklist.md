@@ -57,9 +57,13 @@ is empty or wrong.
 4. In KeepAlive, which the script cannot set: enter a test contact only, because the
    alert SMS is real (SYS-05); set the check period to 0.17 hours and the waiting time
    to 10 minutes, the shortest values the app accepts; turn monitoring on.
-5. Run `python scripts/hw_test.py doctor`. It lists what every case needs and what
+5. Run `python scripts/hw_test.py selftest` once per phone and Android version. It tries
+   every control the script uses (volumes, ringer mode, Do Not Disturb), puts things
+   back, and says which ones work there. A case that needs one that does not work
+   stops at its first step.
+6. Run `python scripts/hw_test.py doctor`. It lists what every case needs and what
    must be off (Do Not Disturb, a headset, a call), and says what is left to do.
-6. Pair the Bluetooth headset for the headset cases. Each guided case says when to
+7. Pair the Bluetooth headset for the headset cases. Each guided case says when to
    connect it and checks that the phone agrees.
 
 Every guided case checks these before it starts and stops with the reason when

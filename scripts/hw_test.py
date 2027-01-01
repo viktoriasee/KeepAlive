@@ -595,6 +595,77 @@ def precheck(phone, case_id):
     phone.shell("cmd", "notification", "set_dnd", "off")
 
 
+# the ways to set a stream volume over adb. which of them a phone accepts depends on
+#  its Android version, and a refused one fails quietly, so each is checked by reading
+#  the volume back
+VOLUME_COMMANDS = (
+    ("cmd media_session", lambda s, v: ("cmd", "media_session", "volume", "--stream", s, "--set", v)),
+    ("cmd audio set-volume", lambda s, v: ("cmd", "audio", "set-volume", s, v)),
+    ("media volume", lambda s, v: ("media", "volume", "--stream", s, "--set", v)),
+)
+DND_ZEN = {"off": "0", "priority": "1", "none": "2", "alarms": "3"}
+
+
+def set_volume(phone, stream, value):
+    """Set a stream volume and check it. Returns (worked, what the phone said per try)."""
+    target = int(value)
+    tried = []
+    names = [name for name, _ in VOLUME_COMMANDS]
+    # the way that worked last time goes first
+    preferred = getattr(phone, "volume_command", None)
+    if preferred in names:
+        names.remove(preferred)
+        names.insert(0, preferred)
+    for name in names:
+        command = dict(VOLUME_COMMANDS)[name](stream, str(target))
+        said = " ".join(phone.shell(*command).split())[:160]
+        if volume_number(phone.stream_volume(stream)) == target:
+            phone.volume_command = name
+            return True, tried + ["%s: worked" % name]
+        tried.append("%s: no effect%s" % (name, ", the phone said: %s" % said if said else ""))
+    # the volume keys, as a tester would press them. they move whichever volume the
+    #  phone treats as current, so one press is tried first and checked
+    before = volume_number(phone.stream_volume(stream))
+    if before is not None and before != target:
+        key = "KEYCODE_VOLUME_UP" if target > before else "KEYCODE_VOLUME_DOWN"
+        phone.shell("input", "keyevent", key)
+        moved = volume_number(phone.stream_volume(stream))
+        if moved is not None and moved != before:
+            for _ in range(40):
+                now = volume_number(phone.stream_volume(stream))
+                if now == target or now is None:
+                    break
+                phone.shell("input", "keyevent",
+                            "KEYCODE_VOLUME_UP" if target > now else "KEYCODE_VOLUME_DOWN")
+            if volume_number(phone.stream_volume(stream)) == target:
+                return True, tried + ["volume keys: worked"]
+            tried.append("volume keys: moved it, but not to %d" % target)
+        else:
+            tried.append("volume keys: they do not move this volume")
+    return False, tried
+
+
+def apply_setting(phone, what, value):
+    """Change one setting on the phone and check it. Returns (worked, notes)."""
+    if what in ("alarm-volume", "media-volume"):
+        if not str(value).isdigit():
+            raise Failure("%s needs a number" % what)
+        return set_volume(phone, STREAM_ALARM if what == "alarm-volume" else STREAM_MUSIC, value)
+    if what == "ringer":
+        said = " ".join(phone.shell("cmd", "audio", "set-ringer-mode", value.upper()).split())[:160]
+        now = parse_ringer_mode(phone.dumpsys_audio())
+        return now == value.upper(), ["the phone reports '%s'%s" % (now, ", and said: %s" % said if said else "")]
+    if what == "dnd":
+        said = " ".join(phone.shell("cmd", "notification", "set_dnd", value).split())[:160]
+        now = phone.shell("settings", "get", "global", "zen_mode").strip()
+        return now == DND_ZEN[value], ["the phone reports '%s'%s" % (parse_dnd_mode(now), ", and said: %s" % said if said else "")]
+    if what == "airplane":
+        phone.shell("cmd", "connectivity", "airplane-mode", "enable" if value == "on" else "disable")
+        now = phone.shell("settings", "get", "global", "airplane_mode_on").strip()
+        return now == ("1" if value == "on" else "0"), ["the phone reports airplane mode %s" % ("on" if now == "1" else "off")]
+    raise Failure("set what? ringer, dnd, alarm-volume, media-volume or airplane")
+
+
 def cmd_set(phone, args):
     what, value = args.what, args.value
     choices = {
@@ -604,33 +675,68 @@ def cmd_set(phone, args):
     }
     if what in choices and value not in choices[what]:
         raise Failure("%s is one of: %s" % (what, ", ".join(choices[what])))
+    worked, notes = apply_setting(phone, what, value)
+    if worked:
+        print("        %s is now %s." % (what, value))
+    else:
+        print("        The phone did NOT take %s %s:" % (what, value))
+        for note in notes:
+            print("          " + note)
+    return worked, notes
 
-    if what == "ringer":
-        phone.shell("cmd", "audio", "set-ringer-mode", value.upper())
-    elif what == "dnd":
-        phone.shell("cmd", "notification", "set_dnd", value)
-    elif what == "alarm-volume":
-        if not value.isdigit():
-            raise Failure("alarm-volume needs a number")
-        phone.shell("cmd", "media_session", "volume", "--stream", STREAM_ALARM, "--set", value)
-    elif what == "media-volume":
-        if not value.isdigit():
-            raise Failure("media-volume needs a number")
-        phone.shell("cmd", "media_session", "volume", "--stream", STREAM_MUSIC, "--set", value)
-    elif what == "airplane":
-        phone.shell("cmd", "connectivity", "airplane-mode", "enable" if value == "on" else "disable")
 
-    # the shell commands differ between Android versions and fail quietly, so show
-    #  what the phone says afterwards and let the tester compare
-    print(
-        "now: ringer '%s', do not disturb '%s', %s"
-        % (
-            parse_ringer_mode(phone.dumpsys_audio()),
-            parse_dnd_mode(phone.shell("settings", "get", "global", "zen_mode")),
-            phone.alarm_volume(),
-        )
-    )
-    print("If this is not what you asked for, set it on the phone.")
+def cmd_selftest(phone, args):
+    """Try every control the script uses, put things back, and say which ones work here."""
+    print("Trying what the script can change on this phone. Each change is put back.\n")
+    results = []
+
+    def volume_test(what, stream):
+        text = phone.stream_volume(stream)
+        start = volume_number(text)
+        limits = re.search(r"\[(\d+)\.\.(\d+)\]", text)
+        if start is None or not limits:
+            return results.append((what, False, ["cannot read it: '%s'" % text]))
+        low, high = int(limits.group(1)), int(limits.group(2))
+        other = high if start != high else low
+        worked, notes = set_volume(phone, stream, other)
+        set_volume(phone, stream, start)
+        results.append((what, worked, notes))
+
+    volume_test("alarm-volume", STREAM_ALARM)
+    volume_test("media-volume", STREAM_MUSIC)
+
+    ringer = parse_ringer_mode(phone.dumpsys_audio()).lower()
+    other = "silent" if ringer != "silent" else "normal"
+    worked, notes = apply_setting(phone, "ringer", other)
+    if ringer in ("normal", "vibrate", "silent"):
+        apply_setting(phone, "ringer", ringer)
+    results.append(("ringer", worked, notes))
+
+    zen = phone.shell("settings", "get", "global", "zen_mode").strip()
+    worked, notes = apply_setting(phone, "dnd", "priority" if zen != "1" else "off")
+    back = [name for name, number in DND_ZEN.items() if number == zen]
+    apply_setting(phone, "dnd", back[0] if back else "off")
+    results.append(("dnd", worked, notes))
+
+    results.append(("read: default phone app", bool(phone.default_dialer()),
+                    getattr(phone, "dialer_answers", [])))
+    results.append(("read: SIM", sim_state(phone) != "unknown", ["gsm.sim.state = '%s'" % phone.prop("gsm.sim.state")]))
+    results.append(("read: alarm output", parse_alarm_output(phone.dumpsys_audio()) != "unknown", []))
+
+    for what, worked, notes in results:
+        print("  %-26s %s" % (what + ":", "works" if worked else "DOES NOT WORK"))
+        if not worked:
+            for note in notes:
+                print("      " + note)
+    failed = [what for what, worked, _ in results if not worked]
+    print()
+    if failed:
+        print("Not working here: %s. Cases that need them stop at their first step and say so." % ", ".join(failed))
+        print("Send these lines to whoever maintains the script.")
+    else:
+        print("Everything the script needs to change or read works on this phone.")
+    print("Not tried: airplane mode (it would cut a Wi-Fi debugging link) and the volume, shade")
+    print("and notification pokes, whose effect the script cannot read back.")
 
 
 def cmd_lock(phone, args):
@@ -1538,14 +1644,13 @@ def run_steps(phone, args, steps, directory, answers, progress):
                 if value is None:
                     continue
             print("script: set %s %s" % (what, value))
-            cmd_set(phone, argparse.Namespace(what=what, value=value))
-            stream = {"alarm-volume": STREAM_ALARM, "media-volume": STREAM_MUSIC}.get(what)
-            if stream:
-                now = phone.stream_volume(stream)
-                answers.append("%s: wanted %s, the phone reports '%s'" % (what, value, now))
-                if volume_number(now) != int(value):
-                    print("        WARNING: the phone did not take this volume. It reports '%s'." % now)
-                    print("        The next answers are about the volume the phone reports, not %s." % value)
+            worked, notes = cmd_set(phone, argparse.Namespace(what=what, value=value))
+            answers.append("%s: wanted %s, %s" % (what, value, "set" if worked else "NOT taken: " + "; ".join(notes)))
+            if not worked and step[2] != "restore":
+                raise Failure(
+                    "the script cannot set %s on this phone, and this case depends on it.\n"
+                    "       Run 'selftest' and send its output to whoever maintains the script." % what
+                )
         elif kind == "lock":
             print("script: lock the phone (the screen goes dark)")
             cmd_lock(phone, args)
@@ -1649,6 +1754,9 @@ def build_parser():
     commands.add_parser(
         "prepare", help="grant the app everything the cases need (not for the SETUP case)"
     ).set_defaults(run=cmd_prepare)
+    commands.add_parser(
+        "selftest", help="try every control the script uses and say which ones work on this phone"
+    ).set_defaults(run=cmd_selftest)
     commands.add_parser("cases", help="list the guided test cases").set_defaults(run=cmd_cases)
 
     run = commands.add_parser(
