@@ -724,7 +724,9 @@ def cmd_selftest(phone, args):
     results.append(("read: alarm output", parse_alarm_output(phone.dumpsys_audio()) != "unknown", []))
 
     for what, worked, notes in results:
-        print("  %-26s %s" % (what + ":", "works" if worked else "DOES NOT WORK"))
+        how = [note[:-len(": worked")] for note in notes if note.endswith(": worked")]
+        print("  %-26s %s" % (what + ":", ("works" + (" (%s)" % how[0] if how else "")) if worked
+                                else "DOES NOT WORK"))
         if not worked:
             for note in notes:
                 print("      " + note)
