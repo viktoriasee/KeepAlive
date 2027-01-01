@@ -96,6 +96,7 @@ unlock also answers it (STP-03), so leave the phone locked while a case runs.
 | SND-06 | Alarm volume zero, silent mode | Both, cycle | Silent. Note whether anything warns the user | `record` shows the fallback |
 | SND-03 | Normal, headset connected | `run SND-HEADSET`: alarm volume up, then media volume up | The speaker rings too. Record which volume makes the headset louder | Sets and prints both volumes |
 | SND-03 | Normal, headset connected | `run SND-VOLUMES`: nine settings of alarm and media volume within one pre-warning | Record how loud the headset and the speaker are at each | Sets and checks each volume |
+| SND-03 | Normal, headset connected | `run SND-VOLUMES-CLOCK`: the same nine settings with a clock alarm, which plays on the same alarm channel and needs no waiting | A quick look at how Android routes an alarm. It says nothing about KeepAlive's own player: confirm with `SND-VOLUMES` | Sets and checks each volume |
 | SND-01 | Any of the above | Let the prompt ring for three minutes | The sound repeats until answered | `record SND-01 180` |
 
 ### Stopping the alarm

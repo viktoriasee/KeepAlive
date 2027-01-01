@@ -574,9 +574,13 @@ def cmd_prepare(phone, args):
     print("Then run 'doctor'.")
 
 
+# cases that do not wait for KeepAlive's pre-warning, so they need none of what it needs
+NO_PREWARNING = ("SETUP", "SND-VOLUMES-CLOCK")
+
+
 def precheck(phone, case_id):
     """Stop a guided run early when the phone is not in a state the case can use."""
-    if case_id == "SETUP":
+    if case_id in NO_PREWARNING:
         return
     missing = missing_requirements(phone)
     if missing:
@@ -1224,6 +1228,18 @@ CASES = {
         ("show",)] + volume_grid() + [
         ("record", 10),
         ANSWER]),
+    "SND-VOLUMES-CLOCK": ("The same nine volume settings with a clock alarm, no waiting", [
+        HEADSET_ON, ("set", "ringer", "normal"),
+        ("do", "This needs no pre-warning: a clock alarm plays on the same alarm channel.\n"
+               "       In the clock app switch off anything that changes the volume by itself\n"
+               "       (rising volume, its own alarm volume slider), and note the app's name."),
+        ("ask", "Which clock app and version is it?", TEXT),
+        ("set", "alarm-volume", "1"), ("set", "media-volume", "3"),
+        ("do", "Set an alarm for one or two minutes from now and lock the phone. Do not change any\n"
+               "       volume by hand. Keep the headset at your ear but not pressed on.\n"
+               "       Press Enter as soon as the alarm rings."),
+        ("show",)] + volume_grid() + [
+        ("do", "Stop the alarm on the phone.")]),
     "CON-02": ("After the waiting time: CON-02 and PST-01", [
         SETUP_FIRST,
         ("do", "Set up two enabled test contacts and one disabled one. Have their phones at hand.")] + RING + [
@@ -1594,7 +1610,7 @@ def cmd_run(phone, args):
         write(directory / "result.txt", "\n".join(answers) + "\n")
         print("\nYour answers and the recordings are in %s" % directory)
         print("result.txt is the text to pass on (%s)." % outcome.split(":")[0])
-        if case_id != "SETUP":
+        if case_id not in NO_PREWARNING:
             try:
                 fetch_app_log(phone, directory)
             except Exception:
