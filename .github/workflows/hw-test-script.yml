@@ -1,0 +1,32 @@
+name: Hardware test script
+
+# The readers of scripts/hw_test.py, tested against answers that real phones gave.
+# Needs no phone and no emulator, and runs in seconds.
+
+on:
+  push:
+    paths:
+      - 'scripts/**'
+      - '.github/workflows/hw-test-script.yml'
+  pull_request:
+    paths:
+      - 'scripts/**'
+  workflow_dispatch:
+
+jobs:
+  readers:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # the oldest version the script is written for, and the newest
+        python: ['3.9', '3.x']
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Test the readers
+        run: python -m unittest discover -s scripts/tests -v
+      - name: The script starts
+        run: python scripts/hw_test.py -h
