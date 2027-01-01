@@ -231,12 +231,19 @@ cases:
     tests: []
 
   - id: CAL-05
-    symptom: A call in the last five minutes before the alert leaves the prompt up
+    symptom: In the last five minutes before the alert the prompt does not step aside for a call
     level: [H]
     coverage: partial
     tests:
       - AreYouThereCallPauseTest > the prompt does not step aside when the alert is minutes away
       - AreYouThereCallPauseTest > a paused prompt comes back during the call when the alert gets close
+    note: >
+      By design. A call can last longer than the time left to answer, and the alert
+      would go out from behind the call. Two cases on a phone, both with an incoming
+      call: one that arrives in the last five minutes (the prompt stays), and one that
+      is answered earlier and kept going (the prompt comes back during the call, five
+      minutes before the alert). An outgoing call needs an unlock, which answers the
+      prompt.
     hardware: release-checklist.md, Tier 3
 
   - id: PST-01

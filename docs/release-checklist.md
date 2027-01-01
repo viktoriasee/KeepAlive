@@ -162,7 +162,8 @@ A second phone calls the test phone while the prompt rings and the phone is lock
 | --- | --- | --- |
 | SND-07 | `set dnd priority`, then `alarms`, then `none`; one cycle each | Open: record whether the alarm gets through |
 | SND-08 | Watch the first seconds of a prompt | No double sound; the alarm takes over within seconds |
-| CAL-05 | Call in the last five minutes before the alert | The prompt stays up |
+| CAL-05 | An incoming call in the last five minutes before the alert (with a waiting time of 10 minutes: from minute 6) | KeepAlive does not step aside: the prompt stays up and the alarm keeps ringing, so that the alert cannot go out unseen behind a call |
+| CAL-05 | An incoming call in the first minutes of the waiting time, answered and kept going | The prompt steps aside for the call, and comes back with its alarm during the call, five minutes before the alert |
 | KEEP-02 | KeepAlive in a secondary user profile | The notice appears; use of another profile counts as activity |
 | SND-09 | Hearing aid paired under Settings > Accessibility > Hearing devices. `state`, then `run SND-VOLUMES-CLOCK` and `run SND-VOLUMES`. Repeat with Android's audio routing for alarms set to the hearing device and to the phone speaker | Planned, no device yet. Record whether the pre-warning is heard in the hearing aid, on the speaker, or both |
 
