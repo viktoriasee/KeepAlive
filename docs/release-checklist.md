@@ -10,7 +10,7 @@ release. Record the result of each case with its ID.
 
 ## What the script does and what it leaves to you
 
-[`scripts/hw_test.py`](../scripts/hw_test.py) needs Python 3.8 or newer and adb on the
+[`scripts/hw_test.py`](../scripts/hw_test.py) needs a current Python 3 and adb on the
 PATH, and runs on Windows, Linux and macOS. It
 
 - checks the app's permissions and the phone's state (`doctor`, `state`),

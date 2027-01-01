@@ -10,7 +10,8 @@ is for the tester to hear and to write down.
 It cannot start a prompt. The app's receivers are not exported, so the prompt has
 to come from a real check period (see "Common setup" in the checklist).
 
-Needs Python 3.8 or newer and adb on the PATH, nothing else. Runs on Windows, Linux
+Needs a current Python 3 and adb on the PATH, nothing else. (Developed with Python 3.13;
+it uses nothing newer than 3.9.) Runs on Windows, Linux
 and macOS. No root. Release builds strip their logcat output, so everything here
 reads dumpsys; the logcat excerpt is only useful on debug builds.
 
