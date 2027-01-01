@@ -102,6 +102,7 @@ Run these while the alarm of a sound case is ringing.
 | STP-02 | `poke shade`, then pull the shade down by hand and tap the prompt | The alarm keeps ringing | Service still running |
 | SND-05 | `poke notification`, then let another app notify (a message, ntfy) | The alarm keeps ringing | Service still running |
 | STP-03 | No apps to monitor set. Unlock with fingerprint or PIN | Prompt and sound end at once. No alert SMS after the waiting time | `state` shows no prompt; check again after 10 minutes |
+| STP-05 | Switch KeepAlive's full-screen prompt off. On the locked phone tap the pre-warning notification | Record what the notification says and what the tap does. Open: the text should match, for example "Unlock to confirm" | - |
 | STP-04 | One app to monitor set. Unlock | The prompt stays. Opening the monitored app ends it | `state` |
 
 ### Phone calls
@@ -112,6 +113,8 @@ A second phone calls the test phone while the prompt rings and the phone is lock
 | --- | --- | --- | --- |
 | KEEP-05, CAL-01 | Call, let it ring | The alarm stops, the prompt steps aside, the call screen shows the caller | `record CAL-01 90` across the call: prompt goes and comes back |
 | CAL-02 | `run CAL-02`: the same call with the phone app's full-screen notifications off, then on. Run it once per phone app: Fossify Phone and the phone app the system ships with | With the permission on, the call can be answered without PIN or fingerprint, as without a prompt. With it off, record what is in front | `state` names the phone app, its version and both notification settings |
+| CAL-02 | `run CAL-02-NOPROMPT`: the same call with KeepAlive's own full-screen prompt switched off | Record whether the call then shows normally | Stops when the full-screen prompt is still on |
+| CAL-02 | `run CAL-02-OVERLAY`: the same call with the phone app allowed to display over other apps | Record whether it changes anything | Says when the phone app does not ask for that access |
 | CAL-01 | Hang up | The prompt and the alarm come back | Same recording |
 | CAL-03 | Call again, unlock during the call | The hang-up button is never covered | - |
 
