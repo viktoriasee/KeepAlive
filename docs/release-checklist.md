@@ -41,6 +41,10 @@ Three things `watch` does that matter for particular cases:
   mode) is put into the timeline, marked "recorded on the phone". Leave `watch` running
   while the cable is off, and keep typing notes. If the timeline says the phone
   recorded nothing, the recorder did not survive on that phone, and the time is a gap.
+  To reconnect without unlocking, which would answer the pre-warning, the phone must
+  accept USB while it is locked. GrapheneOS does not by default: set the USB-C port to
+  "On" under Settings > Security > Exploit protection before the test. Tried on a
+  Pixel 6 with GrapheneOS and Android 17: the recorder survived a minute without cable.
 - **Hearing aids and other audio devices.** The timeline lists every audio output in
   use and the outputs of the alarm, so a hearing aid shows up when it connects, and the
   Bluetooth state is saved at the end (`bluetooth.txt`). Pairing itself is not an

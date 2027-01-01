@@ -1085,6 +1085,8 @@ def watch_reading(phone, uid, slow):
         "alarm steps per output": parse_stream_levels(audio, "STREAM_ALARM") or "not listed",
         "media steps per output": parse_stream_levels(audio, "STREAM_MUSIC") or "not listed",
         "screen": phone.lock_state(),
+        "airplane mode": (
+            "on" if phone.shell("settings", "get", "global", "airplane_mode_on").strip() == "1" else "off"),
         "pre-warning": phone.prompt_state(),
         "alarm service": phone.alarm_service(),
         "app's alarm players": "%d playing%s" % (
@@ -1103,8 +1105,6 @@ def watch_reading(phone, uid, slow):
         reading["next check"] = due.strftime("%H:%M") if due else (
             "scheduled" if monitoring_seems_on(phone) else "NONE scheduled: monitoring is off")
         reading["battery setting"] = battery_setting(phone)
-        reading["airplane mode"] = (
-            "on" if phone.shell("settings", "get", "global", "airplane_mode_on").strip() == "1" else "off")
     return reading
 
 
@@ -1227,9 +1227,10 @@ def cmd_watch(phone, args):
     for problem in problems:
         log("AT START: " + problem, show=False)
 
-    print("\nWatching. Work through the checklist as you like; leave this window open.")
-    print("Type a line and press Enter at any time to add a note, for example the ID of the")
-    print("case you are starting ('SND-04 start') or what you see and hear. Ctrl+C ends it.\n")
+    print("\nWatching. There is nothing to do in this window: leave it open and work through the")
+    print("checklist. A line appears below whenever the phone reports a change.")
+    print("If you like, type a note and press Enter at any time, for example the ID of the case")
+    print("you are starting ('SND-04 start') or what you see and hear. Ctrl+C ends it.\n")
     log("watching %s on %s, Android %s" % (phone.package, phone.prop("ro.product.model"),
                                             phone.prop("ro.build.version.release")))
     for line in environment_lines(phone):
@@ -1293,6 +1294,9 @@ def cmd_watch(phone, args):
                     lost_at = time.time()
                     log("CONNECTION LOST: the phone does not answer (cable off, or in a bag). "
                         "Notes still go into the timeline")
+                    print("          The phone keeps its own record meanwhile. To reconnect WITHOUT unlocking,")
+                    print("          the phone must accept USB while locked: on GrapheneOS set the USB-C port")
+                    print("          to 'On' (Settings > Security > Exploit protection) before the test.")
                 time.sleep(WATCH_EVERY_S)
                 continue
             if lost_at is not None:
@@ -1300,6 +1304,8 @@ def cmd_watch(phone, args):
                 replay_gap(lost_at, time.time())
                 lost_at = None
             reading = watch_reading(phone, uid, slow=looks % 8 == 0)
+            if phone.adb("get-state").strip() != "device":
+                continue        # the cable came out during this look: next round reports the loss
             for key, value in reading.items():
                 if key not in last:
                     log("%s: %s" % (key, value), show=looks > 0)
@@ -1319,6 +1325,8 @@ def cmd_watch(phone, args):
                 if allowed is not None and allowed < 20 and now - last_allowed > 30:
                     log("phone app %s: Android allowed its full-screen notification" % dialer)
                     last_allowed = now
+            if looks == 0:
+                print("%s  first readings taken (they are in the timeline). Waiting for changes ..." % clock())
             looks += 1
             time.sleep(max(0.2, WATCH_EVERY_S - (time.monotonic() - began)))
     except KeyboardInterrupt:
