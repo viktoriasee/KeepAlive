@@ -114,6 +114,7 @@ A second phone calls the test phone while the prompt rings and the phone is lock
 | KEEP-05, CAL-01 | Call, let it ring | The alarm stops, the prompt steps aside, the call screen shows the caller | `record CAL-01 90` across the call: prompt goes and comes back |
 | CAL-02 | `run CAL-02`: the same call with the phone app's full-screen notifications off, then on. Run it once per phone app: Fossify Phone and the phone app the system ships with | With the permission on, the call can be answered without PIN or fingerprint, as without a prompt. With it off, record what is in front | `state` names the phone app, its version and both notification settings |
 | CAL-02 | `run CAL-02-NOPROMPT`: the same call with KeepAlive's own full-screen prompt switched off | Record whether the call then shows normally | Stops when the full-screen prompt is still on |
+| CAL-02 | Comparison without KeepAlive: set an alarm in the clock app, lock the phone, call while the alarm rings over the lock screen | The same as during the pre-warning means the phone app is the cause, not KeepAlive | - |
 | CAL-02 | `run CAL-02-OVERLAY`: the same call with the phone app allowed to display over other apps | Record whether it changes anything | Says when the phone app does not ask for that access |
 | CAL-01 | Hang up | The prompt and the alarm come back | Same recording |
 | CAL-03 | Call again, unlock during the call | The hang-up button is never covered | - |

@@ -166,13 +166,15 @@ cases:
     coverage: hardware
     tests: []
     note: >
-      Open. On a Pixel 9 (GrapheneOS, Android 17, Fossify Phone 1.11.1) the phone
-      app's full-screen notification makes no difference: allowed or refused, the
-      unlock prompt is on top and the call screen comes after going back twice. With
-      KeepAlive's own full-screen prompt switched off the same call shows normally
-      (seen once). Linphone, Signal and Threema show their call screen during the
-      pre-warning; WhatsApp does not. The phone app's call notification comes one to
-      two seconds before KeepAlive hides the prompt.
+      Not specific to KeepAlive. On a Pixel 9 (GrapheneOS, Android 17, Fossify Phone
+      1.11.1) a call that comes in while the clock app's alarm rings over the lock
+      screen behaves the same as during the pre-warning: the unlock prompt is on top
+      and the call screen comes after going back twice (seen once). The phone app's
+      full-screen notification makes no difference, allowed or refused. With
+      KeepAlive's setting "Show full-screen 'Are you there?' prompt" off, the call
+      shows normally. Linphone, Signal and Threema show their call screen during the
+      pre-warning; WhatsApp does not. To be reported to the phone app's project;
+      whether KeepAlive should work around it is for the maintainer to decide.
     hardware: release-checklist.md, Phone calls (run CAL-02, CAL-02-NOPROMPT, CAL-02-OVERLAY)
 
   - id: CAL-03
