@@ -831,6 +831,22 @@ SETUP_FIRST = ("do", "Open KeepAlive on the phone and check four things. Nothing
 RING = [("lock",), ("wait",)]
 
 
+# the call cases are about a call that meets KeepAlive's window over the lock screen.
+#  without the window every phone app shows the call, and the case would say nothing
+WINDOW_THERE = (
+    "require",
+    "Look at the phone, do not touch it. Is KeepAlive's big 'Are you there?' window with\n"
+    "       the 'I'm OK' button on the screen?",
+    ("yes, the big window is there",
+     "no, the screen is dark and only the alarm sounds",
+     "no, the lock screen is on, with the alarm sounding"),
+    "no",
+    "KeepAlive's window is not showing, so this case would say nothing about the phone app.\n"
+    "       Tap the notification or unlock to end the pre-warning, switch 'Show full-screen Are you\n"
+    "       there? prompt' ON in KeepAlive > Settings, and start the case again.",
+)
+
+
 def call_steps(label):
     """One call during the pre-warning, looked at in the order a tester can follow.
 
@@ -944,24 +960,33 @@ CASES = {
         ("ask", "Did any alert SMS go out? (It must not.)")]),
     "CAL-01": ("A call during the prompt: KEEP-05, CAL-01, CAL-02, CAL-03", [
         SETUP_FIRST, HEADSET_OFF, ("set", "ringer", "normal"),
-        ("do", "Have a second phone ready to call this one.")] + RING + call_steps("CAL-01/02") + [
+        ("do", "In KeepAlive > Settings make sure 'Show full-screen Are you there? prompt' is ON."),
+        ("do", "Have a second phone ready to call this one.")] + RING + [WINDOW_THERE]
+        + call_steps("CAL-01/02") + [
         ("ask", "KEEP-05: did the alarm stop when the call came in?"),
         ("record", 30),
         ("ask", "CAL-01: did the prompt and the alarm come back after the call?"),
-        ("do", "Call again, answer the call, and unlock the phone during the call."),
-        ("ask", "CAL-03: is the hang-up button visible and usable the whole time?"),
+        ("do", "Call again, answer the call, and unlock the phone during the call.\n"
+               "       (After the unlock the call goes on in the background and its screen may go away:\n"
+               "       that is normal.)"),
+        ("ask", "CAL-03: during the call, after the unlock, does KeepAlive's 'Are you there?' window\n"
+                "       come up and cover the screen?",
+         ("no, KeepAlive shows nothing during the call", "yes, its window covers the screen",
+          "yes, but only as a notification")),
         ("do", "Hang up."),
         ANSWER]),
     "CAL-02": ("A call with the phone app's full-screen notifications off, then on", [
         SETUP_FIRST, HEADSET_OFF, ("set", "ringer", "normal"),
+        ("do", "In KeepAlive > Settings make sure 'Show full-screen Are you there? prompt' is ON."),
         ("phoneapp",),
         ("ask", "a) What is the phone app called on the phone, and which version is it?", TEXT),
         ("ask", "b) The phone app's full-screen notifications switch:", SWITCH, "fsi_switch"),
         ("ask", "c) The phone app's normal notifications switch:", SWITCH),
         ("fsi", "off"),
-        ("do", "Have a second phone ready to call this one.")] + RING + call_steps("OFF") + [
+        ("do", "Have a second phone ready to call this one.")] + RING + [WINDOW_THERE]
+        + call_steps("OFF") + [
         ANSWER,
-        ("fsi", "on")] + RING + call_steps("ON") + [
+        ("fsi", "on")] + RING + [WINDOW_THERE] + call_steps("ON") + [
         ("record", 30),
         ("ask", "ON: did the pre-warning and the alarm come back after the call?"),
         ANSWER,
