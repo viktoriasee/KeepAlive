@@ -428,8 +428,35 @@ def missing_requirements(phone):
     return missing
 
 
-def battery_unrestricted(phone):
-    return phone.package in phone.shell("dumpsys", "deviceidle", "whitelist")
+def battery_setting(phone):
+    """The app's battery setting as the user sees it: 'restricted', 'optimised' or 'unrestricted'.
+
+    KeepAlive is meant to run with Android's default, "optimised". It warns when the
+    setting is "restricted", which blocks background activity. "Unrestricted" exempts
+    the app from Doze: a test run like that is kinder to the app than a user's phone.
+    """
+    background = phone.shell("cmd", "appops", "get", phone.package, "RUN_ANY_IN_BACKGROUND")
+    if re.search(r"RUN_ANY_IN_BACKGROUND: (ignore|deny)", background):
+        return "restricted"
+    if phone.package in phone.shell("dumpsys", "deviceidle", "whitelist"):
+        return "unrestricted"
+    return "optimised"
+
+
+BATTERY_NOTES = {
+    "optimised": "optimised (Android's default, as the app expects)",
+    "unrestricted": "UNRESTRICTED: the app is exempt from battery optimisation, unlike a user's phone.\n"
+                    "                           Run 'battery default' to put it back",
+    "restricted": "RESTRICTED: background activity is blocked, checks are delayed or dropped.\n"
+                  "                           Run 'battery default' to put it back",
+}
+
+
+def cmd_battery(phone, args):
+    """Put the app's battery setting back to Android's default."""
+    phone.shell("dumpsys", "deviceidle", "whitelist", "-" + phone.package)
+    phone.shell("cmd", "appops", "set", phone.package, "RUN_ANY_IN_BACKGROUND", "allow")
+    print("battery setting: %s" % BATTERY_NOTES[battery_setting(phone)])
 
 
 def parse_pending_alarms(dumpsys_alarm, package):
@@ -529,21 +556,23 @@ def cmd_doctor(phone, args):
     cmd_state(phone, args)
     missing = missing_requirements(phone)
     missing_names = [entry[2] for entry in missing]
+    battery = battery_setting(phone)
     print("\nneeded for every case except SETUP:")
     for label, _, name, _ in REQUIRED:
         print("  %-24s %s" % (label + ":", "MISSING" if name in missing_names else "ok"))
-    unrestricted = battery_unrestricted(phone)
-    print("  %-24s %s" % ("battery unrestricted:", "ok" if unrestricted else "MISSING"))
     print("  %-24s %s" % ("monitoring on:", "ok" if monitoring_seems_on(phone) else "seems OFF"))
+    print("  %-24s %s" % ("battery setting:", BATTERY_NOTES[battery]))
     print("\nmust be off unless a case turns it on:")
     print("  %-24s %s" % ("do not disturb:", parse_dnd_mode(phone.shell("settings", "get", "global", "zen_mode"))))
     print("  %-24s %s" % ("headset:", "connected" if headset_connected(phone) else "none"))
     print("  %-24s %s" % ("call:", parse_call_state(phone.shell("dumpsys", "telephony.registry"))))
 
     print("\nwhat to do:")
-    if missing or not unrestricted:
+    if missing:
         print("  Run 'prepare': the script grants what is missing.")
         print("  (For the SETUP case leave everything as it is: it tests the app's own requests.)")
+    elif battery != "optimised":
+        print("  Run 'battery default', so that the app runs under the battery setting a user has.")
     elif not monitoring_seems_on(phone):
         print("  In KeepAlive: add a test SMS contact, set the check period to 0.17 hours and the")
         print("  waiting time to 10 minutes, and switch monitoring on. The script cannot do this.")
@@ -563,26 +592,26 @@ def cmd_prepare(phone, args):
             phone.shell("pm", "grant", phone.package, "android.permission." + name)
         else:
             phone.shell("cmd", "appops", "set", phone.package, name, "allow")
-    phone.shell("dumpsys", "deviceidle", "whitelist", "+" + phone.package)
     phone.shell("cmd", "notification", "set_dnd", "off")
+    # the battery setting is left at Android's default on purpose, and put back to it if
+    #  an earlier version of this script exempted the app: see battery_setting()
+    if battery_setting(phone) != "optimised":
+        cmd_battery(phone, args)
 
     missing = missing_requirements(phone)
     for label, _, name, _ in REQUIRED:
         print("  %-24s %s" % (label + ":", "STILL MISSING" if name in [m[2] for m in missing] else "ok"))
-    unrestricted = battery_unrestricted(phone)
-    print("  %-24s %s" % ("battery unrestricted:", "ok" if unrestricted else "STILL MISSING"))
+    print("  %-24s %s" % ("battery setting:", BATTERY_NOTES[battery_setting(phone)]))
 
     for _, kind, name, _ in missing:
         if kind == "appop":
             print("\n  the phone says about %s:" % name)
             for line in phone.shell("cmd", "appops", "get", phone.package, name).strip().splitlines():
                 print("    " + line.strip())
-    if missing or not unrestricted:
+    if missing:
         print("\nThe phone refused some of it. Do these by hand:")
         for _, _, _, remedy in missing:
             print("  - %s" % remedy)
-        if not unrestricted:
-            print("  - Phone settings > Apps > KeepAlive > App battery usage: choose Unrestricted.")
         print("  If a switch does not react, tap it once and close the 'Restricted setting' notice.")
         print("  Only then does KeepAlive's app info show three dots at the top right, with")
         print("  'Allow restricted settings'. Note what you saw for SET-04.")
@@ -1072,7 +1101,9 @@ CASES = {
         ("ask", "SET-02: was the SMS permission requested when you added the contact?"),
         ("ask", "SET-04: was a permission blocked until 'Allow restricted settings'?"),
         ("ask", "SET-04: if it was blocked, how did you find out what to do?", TEXT),
-        ("ask", "SET-03: did the app ask to turn battery optimisation off?"),
+        ("ask", "SET-03: did the app ask about anything to do with battery or unused apps?",
+         ("no", "yes, to stop Android from removing permissions of unused apps",
+          "yes, about background activity or battery restriction", "yes, something else")),
         ("do", "Set the check period to 0.17 hours and the waiting time to 10 minutes. Turn monitoring on."),
         ("snapshot",),
         ("do", "Now run 'prepare': it grants whatever is still missing for the other cases."),
@@ -1851,6 +1882,11 @@ def build_parser():
     commands.add_parser(
         "selftest", help="try every control the script uses and say which ones work on this phone"
     ).set_defaults(run=cmd_selftest)
+    battery = commands.add_parser(
+        "battery", help="'battery default' puts the app's battery setting back to Android's default"
+    )
+    battery.add_argument("what", choices=("default",))
+    battery.set_defaults(run=cmd_battery)
     commands.add_parser("cases", help="list the guided test cases").set_defaults(run=cmd_cases)
 
     run = commands.add_parser(

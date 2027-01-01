@@ -269,11 +269,20 @@ cases:
     hardware: release-checklist.md, Setup
 
   - id: SET-03
-    symptom: The request to disable battery optimisation comes late or not at all
+    symptom: Unclear what the app needs from the battery settings, and when it asks
     level: [I, H]
-    coverage: none
-    tests: []
-    note: MainActivity reads isIgnoringBatteryOptimizations; no test covers when it asks.
+    coverage: partial
+    tests:
+      - IsBackgroundRestrictedTest
+      - HibernationDialogMessageTest
+      - ImpairedStatusMessageTest > a background restriction replaces the usual status lines
+    note: >
+      The app does not ask for an exemption from battery optimisation and does not
+      need one: Android's default, "optimised", is what it runs under. It warns when
+      the battery setting is "restricted" (background activity blocked), and it asks
+      to stop Android from removing the permissions of unused apps. The request seen
+      in 1.5.3-alpha after the SMS permission was probably that one. Hardware tests
+      must run with the default setting: an exempt app is not held back by Doze.
     hardware: release-checklist.md, Setup
 
   - id: SET-04
@@ -384,10 +393,16 @@ cases:
     note: >
       Without a SIM, or with the SIM switched off, no alert SMS can go out. Someone who
       calls over Wi-Fi with a messenger may not notice a missing SIM. SmsAlertSender has
-      the SIM check commented out, so that an alert is never held back by mistake;
-      nothing warns the user either. Proposed: keep sending regardless, and show a
-      warning on the main screen and a notification when the SIM is not ready. To be
-      decided by the maintainer. What the app shows today is to be recorded first.
+      the SIM check commented out, so that an alert is never held back by mistake.
+      Seen on a Pixel 6 without a SIM (test build of 30 Dec 2026, GrapheneOS, Android
+      17): the main screen says nothing about it, and there is no notification, before
+      the waiting time. After the waiting time ran out the main screen shows
+      "monitoring is not active, restart monitoring" and no new notification. The only
+      sign was one notification about a failed SMS from an earlier alert, by then 52
+      minutes old; neither the test SMS nor the new alert renewed it. Proposed: keep
+      sending regardless, warn on the main screen and by notification while the SIM is
+      not ready, and notify again for every alert that could not be sent. To be decided
+      by the maintainer.
     hardware: release-checklist.md, After the waiting time (run SYS-07)
 
   - id: SYS-03

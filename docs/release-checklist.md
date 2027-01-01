@@ -52,8 +52,10 @@ is empty or wrong.
 2. To test the app's own permission requests (SET-01 to SET-04), run
    `python scripts/hw_test.py run SETUP` now, before anything is granted.
 3. Run `python scripts/hw_test.py prepare`. It grants SMS, notifications, usage access,
-   alarms & reminders and display over other apps, turns battery optimisation off for
-   the app and turns Do Not Disturb off. It names anything the phone refused.
+   alarms & reminders and display over other apps, and turns Do Not Disturb off. It
+   names anything the phone refused. The battery setting stays at Android's default,
+   "optimised", which is what the app expects: an app exempt from battery optimisation
+   is treated more kindly than on a user's phone. `battery default` puts it back.
 4. In KeepAlive, which the script cannot set: enter a test contact only, because the
    alert SMS is real (SYS-05); set the check period to 0.17 hours and the waiting time
    to 10 minutes, the shortest values the app accepts; turn monitoring on.
@@ -132,7 +134,7 @@ A second phone calls the test phone while the prompt rings and the phone is lock
 | --- | --- | --- |
 | SET-01 | Tap "Grant permissions" once | The requests follow one another without a second tap |
 | SET-02 | Add an SMS contact before any prompt | The SMS permission is requested then. Without it the main screen says no alert can be sent |
-| SET-03 | Finish setup, run `doctor` | Battery optimisation is off for the app, or the app asked for it |
+| SET-03 | Finish setup, run `doctor` | The battery setting is "optimised", not "restricted". Note what the app asked about battery or unused apps, if anything |
 | SET-04 | Install the APK by hand, grant SMS and usage access | The app explains "Allow restricted settings" when a permission is blocked |
 | CON-01 | Add three contacts. Largest font size, then landscape | All three are listed in Settings and can be edited and deleted |
 
