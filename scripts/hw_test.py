@@ -748,6 +748,8 @@ def record_into(phone, args, directory):
 #   ("ask", text)           a yes/no question; the answer is saved as the result
 #   ("ask", text, choices)  a question with its own answers to pick from
 #   ("ask", text, TEXT)     a question answered in the tester's own words
+#   ("require", text, choices, wanted, why)  a question whose answer must start with
+#                           wanted, or the case stops with why
 #   ("ask", text, choices, key)  as above; later steps can use the answer under key
 #   ("set", what, value)    as the set command
 #   ("lock",)  ("wait",)    lock the phone, wait for the prompt
@@ -941,11 +943,21 @@ CASES = {
         SETUP_FIRST, HEADSET_OFF, ("set", "ringer", "normal"),
         ("phoneapp-after",),
         ("fsi", "on"),
-        ("do", "In KeepAlive's settings switch 'Show full-screen Are you there? prompt' OFF.\n"
-               "       The pre-warning then comes as a notification with the alarm, without its own screen."),
-        ("do", "Have a second phone ready to call this one.")] + RING + call_steps("NO PROMPT") + [
+        ("do", "In KeepAlive > Settings switch OFF the switch\n"
+               "         'Show full-screen Are you there? prompt'\n"
+               "         (German: 'Vollbild-Sind Sie da?-Abfrage anzeigen').\n"
+               "       With it off the pre-warning is only a notification with the alarm sound:\n"
+               "       no KeepAlive window over the lock screen."),
+        ("do", "Have a second phone ready to call this one.")] + RING + [
+        ("require", "Look at the phone, do not touch it. Is KeepAlive's big 'Are you there?' window with\n"
+                    "       the 'I'm OK' button on the screen?",
+         ("no, only the lock screen, with the alarm sounding", "yes, the big window is there"),
+         "no",
+         "KeepAlive's full-screen prompt is still on, so this case would test nothing new.\n"
+         "       Tap 'I'm OK', switch the setting off in KeepAlive > Settings, and start the case again.")
+        ] + call_steps("Prompt window off") + [
         ANSWER,
-        ("do", "In KeepAlive's settings switch 'Show full-screen Are you there? prompt' ON again.")]),
+        ("do", "In KeepAlive > Settings switch 'Show full-screen Are you there? prompt' ON again.")]),
     "SND-HEADSET": ("Headset: does the speaker ring too, and what makes the headset louder", [
         SETUP_FIRST, HEADSET_ON, ("set", "ringer", "normal"),
         ("set", "alarm-volume", "2"), ("set", "media-volume", "3")] + RING + [
@@ -1380,6 +1392,11 @@ def run_steps(phone, args, steps, directory, answers, progress):
             print("script: after this call the phone says:")
             print("\n".join("          " + line for line in lines))
             answers.append("after the call:\n" + "\n".join(lines))
+        elif kind == "require":
+            answer = ask(step[1], step[2])
+            answers.append("%s\n  -> %s" % (step[1], answer))
+            if not answer.startswith(step[3]):
+                raise Failure(step[4])
         elif kind == "answer":
             wait_until_answered(phone, progress)
         elif kind == "overlay":
