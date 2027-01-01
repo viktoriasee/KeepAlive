@@ -137,16 +137,21 @@ cases:
     hardware: release-checklist.md, Stopping the alarm
 
   - id: STP-05
-    symptom: On a locked phone the notification says "Tap here to confirm you're OK", but a tap asks to unlock
+    symptom: With the full-screen prompt off, the pre-warning shows nothing on a locked phone, and its text promises a tap that does not confirm
     level: [U, H]
     coverage: none
     tests: []
     note: >
-      Seen on a Pixel 9 with the full-screen prompt switched off: tapping the
-      pre-warning notification on the lock screen does not confirm. Android asks to
-      unlock, and the unlock ends the pre-warning. The text is the same locked and
-      unlocked. Proposed: say "Unlock to confirm" while the phone is locked. To be
-      decided by the maintainer.
+      Seen on a Pixel 9 with "Show full-screen 'Are you there?' prompt" switched off.
+      Two things. (1) When the pre-warning comes the screen stays dark: only the alarm
+      sounds, and the notification is not seen until the screen is woken by hand.
+      Something rings and the phone shows nothing. Proposed: the notification should
+      come up on the lock screen. (2) The notification says "Tap here to confirm you're
+      OK", but on the locked phone a tap asks to unlock, and the unlock is what ends
+      the pre-warning. The text is the same locked and unlocked. Proposed: say "Unlock
+      to confirm" while the phone is locked. Both matter because someone may switch
+      the full-screen prompt off to keep calls answerable (see CAL-02). To be decided
+      by the maintainer.
     hardware: release-checklist.md, Stopping the alarm
 
   - id: CAL-01

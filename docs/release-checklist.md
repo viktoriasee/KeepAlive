@@ -102,7 +102,7 @@ Run these while the alarm of a sound case is ringing.
 | STP-02 | `poke shade`, then pull the shade down by hand and tap the prompt | The alarm keeps ringing | Service still running |
 | SND-05 | `poke notification`, then let another app notify (a message, ntfy) | The alarm keeps ringing | Service still running |
 | STP-03 | No apps to monitor set. Unlock with fingerprint or PIN | Prompt and sound end at once. No alert SMS after the waiting time | `state` shows no prompt; check again after 10 minutes |
-| STP-05 | Switch KeepAlive's full-screen prompt off. On the locked phone tap the pre-warning notification | Record what the notification says and what the tap does. Open: the text should match, for example "Unlock to confirm" | - |
+| STP-05 | Switch KeepAlive's full-screen prompt off, lock the phone and wait for the pre-warning without touching it. Then wake the screen and tap the notification | Open. Record whether the screen comes on and shows the notification by itself, what the notification says, and what the tap does | `record` shows whether the prompt is posted while the screen is dark |
 | STP-04 | One app to monitor set. Unlock | The prompt stays. Opening the monitored app ends it | `state` |
 
 ### Phone calls
