@@ -49,6 +49,12 @@ Three things `watch` does that matter for particular cases:
   use and the outputs of the alarm, so a hearing aid shows up when it connects, and the
   Bluetooth state is saved at the end (`bluetooth.txt`). Pairing itself is not an
   event; type a note when you pair. This has not been tried with a hearing aid yet.
+- **What is on the screen.** The timeline names the window in front, the one a person
+  would touch first: the pre-warning, the phone app's call screen, Android's unlock
+  prompt. When a pre-warning or a call comes, goes or is covered, `watch` also saves
+  the screen, as a picture and as Android's own description of it with every text and
+  button. These show what was on the screen, a caller's name included: look at them
+  before you pass them on, or start with `watch --no-screens`.
 - **What ran the test.** The timeline starts with the version of the script, of adb and
   of Python, and the computer's system. No minimum version of adb is enforced: none is
   known to be needed for a cable. Wi-Fi debugging needs platform-tools 30 or newer.
@@ -63,7 +69,17 @@ The other commands are for a second window, when a case calls for them:
 | You want to know when the pre-warning is due, or why none comes | `wait-prompt` |
 | A sound case: is it one continuous sound? | `record SND-04 60` while it rings: counts the app's alarm players each second |
 | SND-03, how loud the headset is | `volumes` while an alarm rings: nine settings, with Android's figures at each |
-| Something odd that you want to keep | `snapshot NAME` |
+| Something odd that you want to keep | `snapshot NAME`, or `screen` for the screen alone |
+| A new Android version, or a phone the script has not seen | `fixture idle`, and again in other states: keeps the phone's answers as a test for the script |
+
+## Keeping the script right
+
+Android's answers are not a documented format and change between versions. The script
+reads them with small functions that are tested against answers real phones gave
+(`scripts/tests`, run by GitHub on every push, in seconds and without a phone). On a
+new Android version run `selftest` and take fixtures; a test that fails names what to
+fix, and it can be fixed without the phone at hand. A reader that cannot read says
+"unknown" and never makes up a value.
 
 A version of the script that guided through each case with questions is kept on the
 branch `hw-test-guided`. It was dropped because its questions went stale faster than

@@ -1,0 +1,131 @@
+"""Tests for the readers of scripts/hw_test.py. They need no phone.
+
+    python -m unittest discover -s scripts/tests
+
+Two kinds: answers that real phones gave, quoted here, and fixtures, which are whole
+sets of answers taken with "hw_test.py fixture" (scripts/tests/fixtures/*.json). When
+Android changes an answer, take a new fixture on a phone with that version: the test
+that fails names the reader to fix.
+"""
+
+import importlib.util
+import json
+import unittest
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+spec = importlib.util.spec_from_file_location("hw_test", HERE.parent / "hw_test.py")
+hw = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(hw)
+
+
+class AnswersSeenOnPhones(unittest.TestCase):
+    """Pixel 6 and Pixel 9, GrapheneOS, Android 17, January 2027."""
+
+    def test_volume(self):
+        self.assertEqual(hw.volume_number("volume is 6 in range [1..7]"), 6)
+        self.assertEqual(hw.volume_number("[V] volume is 13 in range [0..25]"), 13)
+        self.assertIsNone(hw.volume_number("Error: no such stream"))
+
+    def test_steps_per_output(self):
+        audio = (
+            "- STREAM_MUSIC:\n"
+            "   Current: 1 (earpiece): 14, 2 (speaker): 11, 20 (bt_sco): 8, 80 (bt_a2dp): 3, 40000000 (default): 8\n"
+            "   Devices: bt_a2dp(80)\n"
+            "- STREAM_ALARM:\n"
+            "   Current: 2 (speaker): 1, 80 (bt_a2dp): 6, 40000000 (default): 6\n"
+            "   Devices: bt_a2dp(80), speaker(2)\n"
+        )
+        self.assertEqual(hw.parse_stream_levels(audio, "STREAM_ALARM"), "speaker 1, bt_a2dp 6, default 6")
+        self.assertEqual(hw.parse_stream_levels(audio, "STREAM_MUSIC"),
+                         "earpiece 14, speaker 11, bt_sco 8, bt_a2dp 3, default 8")
+        self.assertEqual(hw.parse_alarm_output(audio), "Devices: bt_a2dp(80), speaker(2)")
+        self.assertEqual(hw.parse_audio_outputs(audio), "bt_a2dp, speaker")
+        self.assertEqual(hw.parse_stream_levels("nothing here", "STREAM_ALARM"), "")
+
+    def test_app_op_with_times_and_uid_mode(self):
+        answer = ("Uid mode: USE_FULL_SCREEN_INTENT: allow\n"
+                  "USE_FULL_SCREEN_INTENT: allow; time=+8m52s583ms ago; rejectTime=+22m42s117ms ago")
+        self.assertTrue(hw.appop_allowed(answer, "USE_FULL_SCREEN_INTENT"))
+        self.assertEqual(hw.age_seconds(answer, "time"), 532)
+        self.assertEqual(hw.age_seconds(answer, "rejectTime"), 1362)
+        self.assertTrue(hw.describe_full_screen(answer).startswith("allowed"))
+
+    def test_app_op_refused_or_unset(self):
+        refused = "Uid mode: USE_FULL_SCREEN_INTENT: ignore\nUSE_FULL_SCREEN_INTENT: ignore; rejectTime=+29s715ms ago"
+        self.assertFalse(hw.appop_allowed(refused, "USE_FULL_SCREEN_INTENT"))
+        self.assertTrue(hw.describe_full_screen(refused).startswith("NOT allowed"))
+        unset = "USE_FULL_SCREEN_INTENT: default; rejectTime=+63d17h17m26s361ms ago"
+        self.assertFalse(hw.appop_allowed(unset, "USE_FULL_SCREEN_INTENT"))
+        self.assertTrue(hw.describe_full_screen(unset).startswith("never set by hand"))
+        self.assertFalse(hw.appop_allowed("No operations.", "GET_USAGE_STATS"))
+        # the phone's answer to a package name that does not exist
+        self.assertFalse(hw.appop_allowed("Error: No UID for package:x in user 0", "GET_USAGE_STATS"))
+
+    def test_adb_version(self):
+        self.assertEqual(
+            hw.parse_adb_version("Android Debug Bridge version 1.0.41\nVersion 37.0.0-14910828\nInstalled as adb.exe"),
+            "1.0.41, platform-tools 37.0.0-14910828")
+        self.assertEqual(hw.parse_adb_version("'adb' is not recognized"), "unknown")
+
+    def test_sim(self):
+        self.assertEqual(hw.parse_sim_state("ABSENT"), "none")
+        self.assertEqual(hw.parse_sim_state("ABSENT,ABSENT"), "none")
+        self.assertEqual(hw.parse_sim_state("LOADED,ABSENT"), "ready")
+        self.assertEqual(hw.parse_sim_state(""), "unknown")
+
+    def test_network(self):
+        self.assertEqual(hw.parse_network("mServiceState={mVoiceRegState=0(IN_SERVICE), mDataRegState=0"), "in service")
+        self.assertEqual(hw.parse_network("mVoiceRegState=1(OUT_OF_SERVICE)"), "no service")
+        self.assertEqual(hw.parse_network("mVoiceRegState=3(POWER_OFF)"), "radio off")
+        self.assertEqual(hw.parse_network("nothing"), "unknown")
+
+
+class WhatTheReadersMustNeverDo(unittest.TestCase):
+    """A reader that cannot read says so. It never makes up a value."""
+
+    def test_empty_answers(self):
+        self.assertEqual(hw.parse_ringer_mode(""), "unknown")
+        self.assertEqual(hw.parse_dnd_mode(""), "unknown")
+        self.assertEqual(hw.parse_alarm_output(""), "unknown")
+        self.assertEqual(hw.parse_audio_outputs(""), "not listed")
+        self.assertEqual(hw.parse_call_state(""), "unknown")
+        self.assertEqual(hw.parse_front_window(""), "unknown")
+        self.assertEqual(hw.parse_prompt_state("", "io.keepalive.android"), hw.PROMPT_NONE)
+        self.assertEqual(hw.parse_pending_alarms("", "io.keepalive.android"), [])
+
+    def test_an_error_from_adb_is_not_a_reading(self):
+        error = "error: no devices/emulators found"
+        self.assertEqual(hw.parse_ringer_mode(error), "unknown")
+        self.assertEqual(hw.parse_network(error), "unknown")
+        self.assertIsNone(hw.volume_number(error))
+
+    def test_statistics_are_not_pending_alarms(self):
+        # the alarm dump names the package in its statistics long after monitoring is off
+        dump = "  Alarm Stats:\n  u0a234:io.keepalive.android +1s running, 5 wakeups:\n"
+        self.assertEqual(hw.parse_pending_alarms(dump, "io.keepalive.android"), [])
+
+    def test_front_window(self):
+        self.assertEqual(hw.parse_front_window("  mCurrentFocus=Window{9f u0 NotificationShade}"), "NotificationShade")
+        self.assertEqual(
+            hw.parse_front_window("  mCurrentFocus=Window{1a u0 org.fossify.phone/org.fossify.phone.activities.CallActivity}"),
+            "org.fossify.phone/.activities.CallActivity")
+        self.assertEqual(hw.parse_front_window("  mCurrentFocus=null"), "none")
+
+
+class Fixtures(unittest.TestCase):
+    """Every fixture: the readers still make of the phone's answers what was checked on the phone."""
+
+    def test_fixtures(self):
+        paths = sorted((HERE / "fixtures").glob("*.json"))
+        for path in paths:
+            fixture = json.loads(path.read_text(encoding="utf-8"))
+            meta = fixture["meta"]
+            with self.subTest(fixture=path.name):
+                now = hw.readings_from_raw(fixture["raw"], meta["package"], meta["uid"])
+                # JSON has no tuples and turns keys to strings: compare through JSON
+                self.assertEqual(json.loads(json.dumps(now)), fixture["expected"])
+
+
+if __name__ == "__main__":
+    unittest.main()

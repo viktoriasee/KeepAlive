@@ -141,6 +141,23 @@ def parse_stream_levels(dumpsys_audio, stream_name):
     return ""
 
 
+def parse_front_window(dumpsys_window):
+    """The window that has the focus: what the user would touch first.
+
+    From "mCurrentFocus=Window{1a2b3c u0 org.example/org.example.CallActivity}", the
+    last word: an activity, or a system window such as NotificationShade or Bouncer.
+    """
+    match = re.search(r"mCurrentFocus=Window\{\S+ \S+ ([^}]+)\}", dumpsys_window)
+    if not match:
+        return "none" if "mCurrentFocus=null" in dumpsys_window else "unknown"
+    name = match.group(1).strip()
+    # "org.example/org.example.ui.CallActivity" reads better as "org.example/.ui.CallActivity"
+    package, _, activity = name.partition("/")
+    if activity.startswith(package + "."):
+        name = package + "/" + activity[len(package):]
+    return name
+
+
 def parse_lock_state(dumpsys_window):
     locked = re.search(
         r"mDreamingLockscreen=true|isKeyguardShowing=true|mShowingLockscreen=true|KeyguardShowing=true",
@@ -281,6 +298,32 @@ class Phone:
             errors="replace",
         )
         return result.stdout.replace("\r", "")
+
+    def adb_bytes(self, *args):
+        command = ["adb"]
+        if self.serial:
+            command += ["-s", self.serial]
+        return subprocess.run(command + list(args), stdout=subprocess.PIPE, stderr=subprocess.DEVNULL).stdout
+
+    def capture_screen(self, directory, name):
+        """Save the screen as a picture and as Android's description of what is on it.
+
+        The description (an XML tree with every text and button) can be searched and
+        compared; the picture shows what a person saw. Both may show private things:
+        a caller's name, a message. Look before passing them on.
+        """
+        saved = []
+        picture = self.adb_bytes("exec-out", "screencap", "-p")
+        if picture[:4] == b"\x89PNG":
+            (directory / (name + ".png")).write_bytes(picture)
+            saved.append(name + ".png")
+        self.shell("uiautomator", "dump", "/data/local/tmp/keepalive-hwtest-ui.xml")
+        tree = self.shell("cat", "/data/local/tmp/keepalive-hwtest-ui.xml")
+        self.shell("rm", "-f", "/data/local/tmp/keepalive-hwtest-ui.xml")
+        if tree.lstrip().startswith("<?xml"):
+            write(directory / (name + ".xml"), tree)
+            saved.append(name + ".xml")
+        return saved
 
     def shell(self, *args):
         return self.adb("shell", *args)
@@ -427,6 +470,7 @@ class Phone:
             "  steps per output, alarm stream: %s" % (parse_stream_levels(audio, "STREAM_ALARM") or "not listed"),
             "  steps per output, media stream: %s" % (parse_stream_levels(audio, "STREAM_MUSIC") or "not listed"),
             "screen:         %s" % self.lock_state(),
+            "window in front: %s" % parse_front_window(self.shell("dumpsys", "window")),
             "call:           %s" % parse_call_state(self.shell("dumpsys", "telephony.registry")),
             "SIM:            %s" % {
                 "ready": "ready",
@@ -786,7 +830,17 @@ def cmd_selftest(phone, args):
     results.append(("read: default phone app", bool(phone.default_dialer()),
                     getattr(phone, "dialer_answers", [])))
     results.append(("read: SIM", sim_state(phone) != "unknown", ["gsm.sim.state = '%s'" % phone.prop("gsm.sim.state")]))
-    results.append(("read: alarm output", parse_alarm_output(phone.dumpsys_audio()) != "unknown", []))
+    audio = phone.dumpsys_audio()
+    registry = phone.shell("dumpsys", "telephony.registry")
+    results.append(("read: alarm output", parse_alarm_output(audio) != "unknown", []))
+    results.append(("read: steps per output", parse_stream_levels(audio, "STREAM_ALARM") != "", []))
+    results.append(("read: ringer mode", parse_ringer_mode(audio) != "unknown", []))
+    results.append(("read: call state", parse_call_state(registry) != "unknown", []))
+    results.append(("read: mobile network", parse_network(registry) != "unknown", []))
+    results.append(("read: window in front", parse_front_window(phone.shell("dumpsys", "window")) != "unknown", []))
+    with __import__("tempfile").TemporaryDirectory() as scratch:
+        results.append(("read: screen", len(phone.capture_screen(Path(scratch), "probe")) == 2,
+                        ["a picture and a description of the screen are both needed"]))
 
     for what, worked, notes in results:
         how = [note[:-len(": worked")] for note in notes if note.endswith(": worked")]
@@ -922,6 +976,14 @@ def save_app_log(phone, directory):
     return False
 
 
+def cmd_screen(phone, args):
+    directory = result_dir(phone, args)
+    saved = phone.capture_screen(directory, "screen-" + datetime.now().strftime("%H%M%S"))
+    print("window in front: %s" % parse_front_window(phone.shell("dumpsys", "window")))
+    print("saved in %s: %s" % (directory, ", ".join(saved) if saved else "nothing, the phone gave none"))
+    print("Look at them before passing them on: they show what was on the screen.")
+
+
 def cmd_snapshot(phone, args):
     directory = result_dir(phone, args)
     state = "\n".join(phone.state_lines())
@@ -1050,6 +1112,145 @@ def cmd_volumes(phone, args):
         print("\nVolumes put back. Saved to %s" % (directory / "volumes.txt"))
 
 
+# ---- fixtures ------------------------------------------------------------------------
+#
+# Android's answers are not a documented format and change between versions. To keep
+# this script right with little effort, the answers of a real phone are kept as files
+# and every reader is tested against them (scripts/tests). When a new Android version
+# breaks a reader, the test names it, and it can be fixed without the phone at hand.
+#
+# A fixture keeps only the lines the readers use, with addresses removed, and what the
+# readers made of them, which the person who took it checks against the phone.
+
+FIXTURE_DIR = Path(__file__).resolve().parent / "tests" / "fixtures"
+APP_OPS = ("GET_USAGE_STATS", "SCHEDULE_EXACT_ALARM", "SYSTEM_ALERT_WINDOW", "RUN_ANY_IN_BACKGROUND")
+MAC = re.compile(r"\b[0-9A-Fa-f]{2}(?::[0-9A-Fa-f]{2}){5}\b")
+
+
+def keep_lines(text, pattern, limit=220):
+    chosen = [line.rstrip()[:limit] for line in text.splitlines() if re.search(pattern, line)]
+    return MAC.sub("XX:XX:XX:XX:XX:XX", "\n".join(chosen))
+
+
+def collect_raw(phone):
+    """The phone's answers, cut down to the lines the readers use."""
+    package, uid, dialer = phone.package, phone.uid(), phone.default_dialer()
+    registry = phone.shell("dumpsys", "telephony.registry")
+    service_state = re.search(r"mVoiceRegState=\d\(?\w*\)?", registry)
+    alarm_lines, keep = [], 0
+    for line in phone.shell("dumpsys", "alarm").splitlines():
+        if "Alarm{" in line and package in line:
+            keep = 6
+        if keep:
+            if "Alarm{" in line or "origWhen" in line:
+                alarm_lines.append(line.rstrip()[:220])
+            keep -= 1
+    raw = {
+        "dumpsys audio": keep_lines(
+            phone.dumpsys_audio(),
+            r"^\s*- STREAM_|Current:|Devices:|mode \(internal\)|Ringer mode|u/pid: ?%s/" % uid),
+        "dumpsys telephony.registry": "\n".join(
+            [line.strip() for line in registry.splitlines() if "mCallState=" in line][:1]
+            + ([service_state.group(0)] if service_state else [])),
+        "dumpsys window": keep_lines(
+            phone.shell("dumpsys", "window"),
+            r"mCurrentFocus=|mFocusedApp=|mDreamingLockscreen=|isKeyguardShowing=|mShowingLockscreen=|KeyguardShowing="),
+        "dumpsys notification": keep_lines(
+            phone.dumpsys_notification(), r"NotificationRecord.*pkg=%s " % re.escape(package)),
+        "dumpsys activity services": keep_lines(phone.dumpsys_services(), r"ServiceRecord"),
+        "dumpsys alarm": "\n".join(alarm_lines),
+        "dumpsys package": keep_lines(
+            phone.shell("dumpsys", "package", package),
+            r"versionName=|android\.permission\.(SEND_SMS|POST_NOTIFICATIONS|READ_PHONE_STATE|CALL_PHONE): granted"),
+        "deviceidle whitelist has the app": str(package in phone.shell("dumpsys", "deviceidle", "whitelist")),
+        "volume alarm": phone.shell("cmd", "media_session", "volume", "--stream", STREAM_ALARM, "--get").strip(),
+        "volume media": phone.shell("cmd", "media_session", "volume", "--stream", STREAM_MUSIC, "--get").strip(),
+        "zen_mode": phone.shell("settings", "get", "global", "zen_mode").strip(),
+        "airplane_mode_on": phone.shell("settings", "get", "global", "airplane_mode_on").strip(),
+        "gsm.sim.state": phone.prop("gsm.sim.state"),
+        "default dialer": dialer,
+    }
+    for op in APP_OPS:
+        raw["appops app " + op] = phone.shell("cmd", "appops", "get", package, op).strip()
+    if dialer:
+        raw["appops dialer USE_FULL_SCREEN_INTENT"] = phone.shell(
+            "cmd", "appops", "get", dialer, "USE_FULL_SCREEN_INTENT").strip()
+    return raw, package, uid
+
+
+def readings_from_raw(raw, package, uid):
+    """What the readers make of a set of answers. The tests call this on every fixture."""
+    audio, windows = raw["dumpsys audio"], raw["dumpsys window"]
+    players = parse_alarm_players(audio, uid)
+    pending = parse_pending_alarms(raw["dumpsys alarm"], package)
+    volume = lambda text: volume_number(text[text.lower().index("volume is"):]) if "volume is" in text.lower() else None
+    readings = {
+        "ringer mode": parse_ringer_mode(audio),
+        "do not disturb": parse_dnd_mode(raw["zen_mode"]),
+        "alarm output": parse_alarm_output(audio),
+        "audio outputs in use": parse_audio_outputs(audio),
+        "alarm steps per output": parse_stream_levels(audio, "STREAM_ALARM"),
+        "media steps per output": parse_stream_levels(audio, "STREAM_MUSIC"),
+        "app's alarm players": len(players),
+        "screen": parse_lock_state(windows),
+        "window in front": parse_front_window(windows),
+        "call": parse_call_state(raw["dumpsys telephony.registry"]),
+        "mobile network": parse_network(raw["dumpsys telephony.registry"]),
+        "pre-warning": parse_prompt_state(raw["dumpsys notification"], package),
+        "alarm service": parse_alarm_service(raw["dumpsys activity services"]),
+        "checks scheduled": len(pending),
+        "SIM": parse_sim_state(raw["gsm.sim.state"]),
+        "airplane mode": "on" if raw["airplane_mode_on"] == "1" else "off",
+        "alarm volume": volume(raw["volume alarm"]),
+        "media volume": volume(raw["volume media"]),
+        "SMS permission": parse_permission(raw["dumpsys package"], "SEND_SMS"),
+    }
+    for op in APP_OPS:
+        readings["app may " + op] = appop_allowed(raw["appops app " + op], op)
+    if "appops dialer USE_FULL_SCREEN_INTENT" in raw:
+        readings["phone app full-screen"] = describe_full_screen(
+            raw["appops dialer USE_FULL_SCREEN_INTENT"]).split(";")[0]
+    return readings
+
+
+def cmd_fixture(phone, args):
+    """Keep this phone's answers as a test fixture, in the state the phone is in now."""
+    import json
+    raw, package, uid = collect_raw(phone)
+    fixture = {
+        "meta": {
+            "phone": phone.prop("ro.product.model"),
+            "android": phone.prop("ro.build.version.release"),
+            "api": phone.prop("ro.build.version.sdk"),
+            "build": phone.prop("ro.build.display.id"),
+            "taken": datetime.now().strftime("%Y-%m-%d"),
+            "script": SCRIPT_VERSION,
+            "adb": parse_adb_version(phone.adb("version")),
+            "state": args.label,
+            "package": package,
+            "uid": uid,
+        },
+        "raw": raw,
+        "expected": readings_from_raw(raw, package, uid),
+    }
+    name = "%s-android%s-%s.json" % (
+        re.sub(r"[^A-Za-z0-9]+", "", fixture["meta"]["phone"]).lower(), fixture["meta"]["android"],
+        re.sub(r"[^A-Za-z0-9]+", "-", args.label).strip("-").lower())
+    FIXTURE_DIR.mkdir(parents=True, exist_ok=True)
+    path = FIXTURE_DIR / name
+    path.write_text(json.dumps(fixture, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    print("This is what the script reads from the phone right now:\n")
+    for key, value in fixture["expected"].items():
+        flag = "   <-- the script cannot read this" if value in ("unknown", "", "not listed", None) else ""
+        print("  %-26s %s%s" % (key + ":", value, flag))
+    print("\nSaved as %s" % path)
+    print("Compare each line with the phone. If one is wrong, do NOT commit the file: send it to")
+    print("whoever maintains the script instead. If all are right, commit it: from then on the tests")
+    print("make sure the script keeps reading this phone correctly.")
+    print("The file holds only the lines the script uses, with addresses removed. Read it once")
+    print("before you publish it.")
+
+
 # ---- watching along ------------------------------------------------------------------
 #
 # The tester works through the checklist freely. This keeps a record next to it: every
@@ -1075,6 +1276,7 @@ def watch_reading(phone, uid, slow):
     audio = phone.dumpsys_audio()
     players = parse_alarm_players(audio, uid)
     registry = phone.shell("dumpsys", "telephony.registry")
+    windows = phone.shell("dumpsys", "window")
     reading = {
         "call": parse_call_state(registry),
         "mobile network": parse_network(registry),
@@ -1084,7 +1286,8 @@ def watch_reading(phone, uid, slow):
         "audio outputs in use": parse_audio_outputs(audio),
         "alarm steps per output": parse_stream_levels(audio, "STREAM_ALARM") or "not listed",
         "media steps per output": parse_stream_levels(audio, "STREAM_MUSIC") or "not listed",
-        "screen": phone.lock_state(),
+        "screen": parse_lock_state(windows),
+        "window in front": parse_front_window(windows),
         "airplane mode": (
             "on" if phone.shell("settings", "get", "global", "airplane_mode_on").strip() == "1" else "off"),
         "pre-warning": phone.prompt_state(),
@@ -1257,6 +1460,7 @@ def cmd_watch(phone, args):
     dialer = phone.default_dialer()
     last = {}
     last_refused = last_allowed = 0.0
+    last_picture = 0.0
     looks = 0
     lost_at = None
 
@@ -1306,13 +1510,23 @@ def cmd_watch(phone, args):
             reading = watch_reading(phone, uid, slow=looks % 8 == 0)
             if phone.adb("get-state").strip() != "device":
                 continue        # the cable came out during this look: next round reports the loss
+            worth_a_picture = False
             for key, value in reading.items():
                 if key not in last:
                     log("%s: %s" % (key, value), show=looks > 0)
                 elif last[key] != value:
                     hint = HINTS.get((key, value))
                     log("%s: %s  ->  %s%s" % (key, last[key], value, "   (%s)" % hint if hint else ""))
+                    # what is on the screen when a pre-warning or a call comes, goes, or is
+                    #  covered: the moments a person describes worst
+                    busy = reading["pre-warning"] != PROMPT_NONE or reading["call"] != "no call"
+                    if key in ("pre-warning", "call") or (key == "window in front" and busy):
+                        worth_a_picture = True
                 last[key] = value
+            if worth_a_picture and not args.no_screens and time.monotonic() - last_picture > 3:
+                last_picture = time.monotonic()
+                saved = phone.capture_screen(directory, "screen-" + datetime.now().strftime("%H%M%S"))
+                log("screen saved: %s" % (", ".join(saved) if saved else "FAILED, the phone gave none"))
             # what Android did with the phone app's full-screen notification, which is how
             #  an incoming call gets to the front of a locked phone
             if dialer and reading["call"] != "no call":
@@ -1366,9 +1580,11 @@ def build_parser():
         sub.set_defaults(run=run)
         return sub
 
-    add("watch", cmd_watch, "run along with a test session: checks the phone, then keeps a timeline of "
-                            "everything it reports and of the notes you type"
-        ).add_argument("id", nargs="?", help="a name for the result folder (default: session-HHMM)")
+    watch = add("watch", cmd_watch, "run along with a test session: checks the phone, then keeps a timeline "
+                                    "of everything it reports and of the notes you type")
+    watch.add_argument("id", nargs="?", help="a name for the result folder (default: session-HHMM)")
+    watch.add_argument("--no-screens", action="store_true",
+                       help="do not save the screen when a pre-warning or a call comes and goes")
     add("selftest", cmd_selftest, "try every control the script uses and say which ones work on this phone")
     add("state", cmd_state, "what Android reports: sound, outputs, lock, call, SIM, pre-warning, phone app")
     add("doctor", cmd_doctor, "state, plus what the app needs and what is left to do")
@@ -1391,8 +1607,12 @@ def build_parser():
     record = add("record", cmd_record, "sample the pre-warning and the alarm players once a second, and save")
     record.add_argument("id", help="a name for the result folder, for example SND-04")
     record.add_argument("seconds", nargs="?", type=int, default=60)
+    add("screen", cmd_screen, "save the screen as a picture and as a searchable description"
+        ).add_argument("id", nargs="?", default="screens", help="a name for the result folder")
     add("snapshot", cmd_snapshot, "save one dump of everything, without sampling"
         ).add_argument("id", help="a name for the result folder, for example CON-02")
+    fixture = add("fixture", cmd_fixture, "keep this phone's answers as a test fixture for the script")
+    fixture.add_argument("label", help="the state the phone is in, for example 'idle', 'prewarning-headset', 'ringing'")
     add("volumes", cmd_volumes, "nine settings of alarm and media volume while an alarm rings"
         ).add_argument("id", nargs="?", help="a name for the result folder (default: volumes)")
     return parser
