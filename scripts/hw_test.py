@@ -1176,16 +1176,18 @@ CASES = {
         ("set", "alarm-volume", "1"),
         ("show",),
         ("ask", "How loud does the headset play?", HOW_LOUD),
-        ("ask", "Is the headset's sound continuous, without restarts or stutter?"),
         ("do", "Keep the headset on. The script now turns the MEDIA volume up, nothing else."),
         ("set", "media-volume", "25"),
         ("show",),
         ("ask", "Media volume up: the headset is now", LOUDER),
-        ("do", "Keep the headset on and the phone muffled. The script now turns the ALARM volume up,\n"
-               "       nothing else. Listen only for whether the HEADSET changes."),
+        ("ask", "Media volume up: the phone's speaker is now", LOUDER),
+        ("ask", "Is the headset's sound continuous now, without restarts or stutter?"),
+        ("do", "Keep the headset on, but not pressed to your ears: it may get very loud.\n"
+               "       The script now turns the ALARM volume up, nothing else."),
         ("set", "alarm-volume", "7"),
         ("show",),
         ("ask", "Alarm volume up: the headset is now", LOUDER),
+        ("ask", "Alarm volume up: the phone's speaker is now", LOUDER),
         ("record", 20),
         ("ask", "Part 3. On the LOCKED phone, press a volume key. Which volumes does the panel let\n"
                 "       you change by hand? (for example: only media, with a Bluetooth sign)", TEXT),
@@ -1548,6 +1550,15 @@ def cmd_run(phone, args):
         # also when the run stops early: the answers given so far are kept
         if "outcome" not in locals():
             outcome = "STOPPED at step %d of %d by an error of the script" % (progress["step"], len(steps))
+        try:
+            for what, stream in (("alarm-volume", STREAM_ALARM), ("media-volume", STREAM_MUSIC)):
+                initial = progress.get("initial " + what)
+                if initial is not None and volume_number(phone.stream_volume(stream)) != int(initial):
+                    worked, _ = set_volume(phone, stream, initial)
+                    print("script: %s put back to %s%s" % (what, initial, "" if worked else " FAILED: set it by hand"))
+                    answers.append("%s put back to %s%s" % (what, initial, "" if worked else " (failed)"))
+        except Exception:
+            pass
         answers.append("\nrun %s at %s" % (outcome, clock()))
         write(directory / "result.txt", "\n".join(answers) + "\n")
         print("\nYour answers and the recordings are in %s" % directory)

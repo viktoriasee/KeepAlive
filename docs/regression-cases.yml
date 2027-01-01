@@ -39,7 +39,16 @@ cases:
     level: [H]
     coverage: hardware
     tests: []
-    hardware: release-checklist.md, Sound
+    note: >
+      Test build of 30 Dec 2026 on a Pixel 6 (GrapheneOS, Android 17) with a Bluetooth
+      headset: the speaker rings too, and the sound is continuous. The speaker follows
+      the alarm volume. The headset depends on both volumes: at media volume 3 of 25 it
+      is not audible, at 25 it is, and with the alarm volume raised from 1 to 7 as well
+      it is very loud. On the locked phone only the media volume (shown with a
+      Bluetooth sign) can be changed by hand. A user with a low media volume may not
+      hear the alarm in the headset at all; whether the app should do something about
+      that is for the maintainer to decide.
+    hardware: release-checklist.md, Sound (run SND-HEADSET)
 
   - id: SND-04
     symptom: With a headset the alarm plays on the speaker only and restarts irregularly
