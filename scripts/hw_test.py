@@ -1573,7 +1573,7 @@ def no_prompt_report(phone, directory):
 def cmd_cases(phone, args):
     print("Guided cases. Start one with: run ID\n")
     for case_id, (title, _) in CASES.items():
-        print("  %-16s %s" % (case_id, title))
+        print("  %-18s %s" % (case_id, title))
     print("\nStart with SETUP on a fresh install. Each run asks what you saw and heard")
     print("and saves your answers with the recordings.")
 
