@@ -860,6 +860,9 @@ def cmd_record(phone, args):
 
 
 def record_into(phone, args, directory):
+    # a case can record more than once: each recording keeps its own files
+    number = len(list(directory.glob("samples*.tsv"))) + 1
+    tag = "" if number == 1 else "-%d" % number
     uid = phone.uid()
     state = "\n".join(phone.state_lines())
     write(directory / "state.txt", state + "\n")
@@ -889,12 +892,12 @@ def record_into(phone, args, directory):
 
     rows = ["time\tprompt\tservice\tplayers_started\tplayer_ids"]
     rows += ["%s\t%s\t%s\t%d\t%s" % (t, p, s, n, " ".join(ids)) for t, p, s, n, ids in samples]
-    write(directory / "samples.tsv", "\n".join(rows) + "\n")
-    write(directory / "players.txt", "".join(line + "\n" for line in player_lines))
+    write(directory / ("samples" + tag + ".tsv"), "\n".join(rows) + "\n")
+    write(directory / ("players" + tag + ".txt"), "".join(line + "\n" for line in player_lines))
     save_dumps(phone, directory)
 
     summary = summarise(samples)
-    write(directory / "summary.txt", "\n".join(summary) + "\n")
+    write(directory / ("summary" + tag + ".txt"), "\n".join(summary) + "\n")
     print("\nsummary for %s:" % args.id)
     print("\n".join("  " + line for line in summary))
     print(HOW_TO_READ)
