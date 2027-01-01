@@ -50,8 +50,9 @@ cases:
       does. Android's own figures for those runs: the alarm stream's step for the
       speaker followed the alarm volume set by the script (1, 4, 7), its step for the
       headset stayed at 6 throughout, and the media stream's step for the headset
-      followed the media volume. Not checked: which of these the alarm slider in the
-      phone's settings moves while a headset is connected. On the locked phone only
+      followed the media volume. The alarm slider in the phone's settings does the
+      same: with the headset connected, moving it from 6 to 3 changed the speaker's
+      alarm step and left the headset's at 6. On the locked phone only
       the media volume (shown with a Bluetooth sign) can be changed by hand.
     hardware: release-checklist.md, Sound (run SND-HEADSET, SND-VOLUMES, SND-VOLUMES-CLOCK)
 
