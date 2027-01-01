@@ -208,7 +208,7 @@ class Phone:
                 "no phone answers on adb (%s). On GrapheneOS set the USB-C port to On, see SYS-04."
                 % (state or "no answer")
             )
-        self.package = package or self.find_package()
+        self.package = self.check_package(package) if package else self.find_package()
 
     def adb(self, *args):
         command = ["adb"]
@@ -225,6 +225,25 @@ class Phone:
 
     def shell(self, *args):
         return self.adb("shell", *args)
+
+    def check_package(self, package):
+        """The package given with -p, as the phone knows it."""
+        # "pm list packages" prints "package:name", which is easily copied whole
+        package = package.strip()
+        if package.startswith("package:"):
+            package = package[len("package:"):]
+        installed = [
+            line[len("package:"):].strip()
+            for line in self.shell("pm", "list", "packages").splitlines()
+            if line.startswith("package:")
+        ]
+        if package not in installed:
+            near = [name for name in installed if "keepalive" in name]
+            raise Failure(
+                "no app named '%s' is installed on the phone.%s"
+                % (package, " Installed KeepAlive builds: %s." % ", ".join(near) if near else "")
+            )
+        return package
 
     def find_package(self):
         installed = set(self.shell("pm", "list", "packages").split())
