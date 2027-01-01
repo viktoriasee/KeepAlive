@@ -751,6 +751,8 @@ def record_into(phone, args, directory):
 #   ("require", text, choices, wanted, why)  a question whose answer must start with
 #                           wanted, or the case stops with why
 #   ("ask", text, choices, key)  as above; later steps can use the answer under key
+#   ("ask-if", key, on_call_screen, text, choices)  asked only when the answer under key
+#                           says the call screen was on top (True) or was not (False)
 #   ("set", what, value)    as the set command
 #   ("lock",)  ("wait",)    lock the phone, wait for the prompt
 #   ("answer",)             the tester answers the prompt; the script waits until it is gone
@@ -815,12 +817,17 @@ def call_steps(label):
                "       again: every question is about a call that is ringing at that moment.\n"
                "       Do NOT unlock with PIN or fingerprint until a question asks for it."),
         ("snapshot",),
-        ("ask", "%s: while it rings, what is ON TOP, the thing you would touch first?" % label, ON_TOP),
-        ("ask", "%s: is the caller visible?" % label, CALLER),
-        ("ask", "%s: go back once (swipe back). Where does it lead?" % label, BACK),
-        ("ask", "%s: go back once more. Where does it lead?" % label, BACK),
-        ("ask", "%s: how did you get to a button that answers the call? Unlock with PIN or\n"
-                "       fingerprint only if going back twice did not get you there." % label, REACHED),
+        ("ask", "%s: while it rings, what is ON TOP, the thing you would touch first?" % label, ON_TOP,
+         "on_top"),
+        # with the call screen on top there is nothing to swipe away: one question is left
+        ("ask-if", "on_top", True, "%s: tap the answer button. Does the call open without PIN or\n"
+                   "       fingerprint?" % label, YES_NO),
+        ("ask-if", "on_top", False, "%s: is the caller visible?" % label, CALLER),
+        ("ask-if", "on_top", False, "%s: go back once (swipe back). Where does it lead?" % label, BACK),
+        ("ask-if", "on_top", False, "%s: go back once more. Where does it lead?" % label, BACK),
+        ("ask-if", "on_top", False,
+         "%s: how did you get to a button that answers the call? Unlock with PIN or\n"
+         "       fingerprint only if going back twice did not get you there." % label, REACHED),
         ("phoneapp-after",),
         ("do", "End the call: hang up on the second phone."),
     ]
@@ -1342,6 +1349,8 @@ def run_steps(phone, args, steps, directory, answers, progress):
     for number, step in enumerate(steps, 1):
         kind = step[0]
         progress["step"] = number
+        if kind == "ask-if" and progress.get(step[1], "").startswith(ON_TOP[0]) != step[2]:
+            continue        # does not apply to what the tester saw: say nothing
         print("[%d/%d %s] " % (number, len(steps), datetime.now().strftime("%H:%M")), end="")
         if kind == "do":
             print("YOU: %s" % step[1])
@@ -1392,6 +1401,10 @@ def run_steps(phone, args, steps, directory, answers, progress):
             print("script: after this call the phone says:")
             print("\n".join("          " + line for line in lines))
             answers.append("after the call:\n" + "\n".join(lines))
+        elif kind == "ask-if":
+            on_call_screen = progress.get(step[1], "").startswith(ON_TOP[0])
+            if on_call_screen == step[2]:
+                answers.append("%s\n  -> %s" % (step[3], ask(step[3], step[4])))
         elif kind == "require":
             answer = ask(step[1], step[2])
             answers.append("%s\n  -> %s" % (step[1], answer))
