@@ -487,6 +487,12 @@ def sim_state(phone):
     return parse_sim_state(phone.prop("gsm.sim.state"))
 
 
+def volume_number(stream_volume):
+    """The number in "volume is 6 in range [1..7]", or None."""
+    match = re.search(r"volume is (\d+)", stream_volume)
+    return int(match.group(1)) if match else None
+
+
 def headset_connected(phone):
     output = parse_alarm_output(phone.dumpsys_audio()).lower()
     return any(word in output for word in ("bt_", "ble_", "headset", "headphone", "hearing", "usb_"))
@@ -1042,25 +1048,32 @@ CASES = {
         ("do", "In KeepAlive > Settings switch 'Show full-screen Are you there? prompt' ON again.")]),
     "SND-HEADSET": ("Headset: does the speaker ring too, and what makes the headset louder", [
         SETUP_FIRST, HEADSET_ON, ("set", "ringer", "normal"),
+        ("do", "From here on do not change any volume by hand: the script changes one at a time,\n"
+               "       so that it is clear which one does what. Have the headset within reach."),
         ("set", "alarm-volume", "2"), ("set", "media-volume", "3")] + RING + [
         ("show",),
+        ("do", "Listen for half a minute, to the phone and with the headset at your ear."),
         ("record", 30),
         ("ask", "Does the phone's speaker ring while the headset is connected?"),
         ("ask", "How loud does the headset play?", HOW_LOUD),
-        ("do", "Hold the headset to your ear. The script now turns the ALARM volume up."),
+        ("ask", "Is the sound continuous, without restarts or stutter?",
+         ("yes, on both", "no, the speaker restarts or stutters", "no, the headset restarts or stutters",
+          "no, both do")),
+        ("do", "Keep the headset at your ear. The script now turns the ALARM volume up, nothing else."),
         ("set", "alarm-volume", "7"),
         ("show",),
         ("ask", "Alarm volume up: the headset is now", LOUDER),
         ("ask", "Alarm volume up: the phone's speaker is now", LOUDER),
-        ("do", "Keep listening. The script now turns the MEDIA volume up as well."),
+        ("do", "Keep listening. The script now turns the MEDIA volume up, nothing else."),
         ("set", "media-volume", "25"),
         ("show",),
         ("ask", "Media volume up: the headset is now", LOUDER),
         ("ask", "Media volume up: the phone's speaker is now", LOUDER),
         ("record", 30),
+        ("ask", "On the LOCKED phone, press a volume key. Which volumes does the panel let you change\n"
+                "       by hand? (for example: only media, with a Bluetooth sign)", TEXT),
         ANSWER,
-        ("set", "media-volume", "5"),
-        ("do", "Set the alarm and media volume back to what you normally use.")]),
+        ("set", "alarm-volume", "restore"), ("set", "media-volume", "restore")]),
     "CON-02": ("After the waiting time: CON-02 and PST-01", [
         SETUP_FIRST,
         ("do", "Set up two enabled test contacts and one disabled one. Have their phones at hand.")] + RING + [
@@ -1403,6 +1416,10 @@ def cmd_run(phone, args):
         )
     print()
     progress = {"step": 0}
+    for what, stream in (("alarm-volume", STREAM_ALARM), ("media-volume", STREAM_MUSIC)):
+        number = volume_number(phone.stream_volume(stream))
+        if number is not None:
+            progress["initial " + what] = str(number)
     try:
         run_steps(phone, args, steps, directory, answers, progress)
         outcome = "finished"
@@ -1508,8 +1525,20 @@ def run_steps(phone, args, steps, directory, answers, progress):
         elif kind == "fsi":
             switch_full_screen(phone, step[1] == "on", answers, progress)
         elif kind == "set":
-            print("script: set %s %s" % (step[1], step[2]))
-            cmd_set(phone, argparse.Namespace(what=step[1], value=step[2]))
+            what, value = step[1], step[2]
+            if value == "restore":
+                value = progress.get("initial " + what)
+                if value is None:
+                    continue
+            print("script: set %s %s" % (what, value))
+            cmd_set(phone, argparse.Namespace(what=what, value=value))
+            stream = {"alarm-volume": STREAM_ALARM, "media-volume": STREAM_MUSIC}.get(what)
+            if stream:
+                now = phone.stream_volume(stream)
+                answers.append("%s: wanted %s, the phone reports '%s'" % (what, value, now))
+                if volume_number(now) != int(value):
+                    print("        WARNING: the phone did not take this volume. It reports '%s'." % now)
+                    print("        The next answers are about the volume the phone reports, not %s." % value)
         elif kind == "lock":
             print("script: lock the phone (the screen goes dark)")
             cmd_lock(phone, args)
@@ -1547,12 +1576,13 @@ def run_steps(phone, args, steps, directory, answers, progress):
             print("script: poke %s" % step[1])
             cmd_poke(phone, argparse.Namespace(what=step[1]))
         elif kind == "show":
-            print("script: prompt: %s; alarm service: %s" % (phone.prompt_state(), phone.alarm_service()))
-            print("        alarm %s; media %s"
-                  % (phone.stream_volume(STREAM_ALARM), phone.stream_volume(STREAM_MUSIC)))
-            line = "\n".join(phone.phone_app_lines())
-            print(line)
-            answers.append(line)
+            lines = [
+                "prompt: %s; alarm service: %s" % (phone.prompt_state(), phone.alarm_service()),
+                "alarm %s; media %s" % (phone.stream_volume(STREAM_ALARM), phone.stream_volume(STREAM_MUSIC)),
+                "alarm output: %s" % parse_alarm_output(phone.dumpsys_audio()),
+            ]
+            print("script: " + "\n        ".join(lines))
+            answers.append("the phone reports: " + " | ".join(lines))
         elif kind == "snapshot":
             print("script: save the dumps")
             save_dumps(phone, directory)
