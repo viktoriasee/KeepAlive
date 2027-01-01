@@ -774,8 +774,8 @@ def record_into(phone, args, directory):
 #   ("ask", text)           a yes/no question; the answer is saved as the result
 #   ("ask", text, choices)  a question with its own answers to pick from
 #   ("ask", text, TEXT)     a question answered in the tester's own words
-#   ("require", text, choices, wanted, why)  a question whose answer must start with
-#                           wanted, or the case stops with why
+#   ("require", text, choices, stopper, why)  a question; the case stops with why
+#                           when the answer starts with stopper
 #   ("ask", text, choices, key)  as above; later steps can use the answer under key
 #   ("ask-if", key, on_call_screen, text, choices)  asked only when the answer under key
 #                           says the call screen was on top (True) or was not (False)
@@ -843,6 +843,8 @@ def call_steps(label):
                "       again: every question is about a call that is ringing at that moment.\n"
                "       Do NOT unlock with PIN or fingerprint until a question asks for it."),
         ("snapshot",),
+        ("ask", "%s: just before the call came in, the screen was" % label,
+         ("dark", "on, showing the lock screen", "on, showing KeepAlive's pre-warning window")),
         ("ask", "%s: while it rings, what is ON TOP, the thing you would touch first?" % label, ON_TOP,
          "on_top"),
         # with the call screen on top there is nothing to swipe away: one question is left
@@ -984,8 +986,10 @@ CASES = {
         ("do", "Have a second phone ready to call this one.")] + RING + [
         ("require", "Look at the phone, do not touch it. Is KeepAlive's big 'Are you there?' window with\n"
                     "       the 'I'm OK' button on the screen?",
-         ("no, only the lock screen, with the alarm sounding", "yes, the big window is there"),
-         "no",
+         ("no, the screen is dark and only the alarm sounds",
+          "no, the lock screen is on, with the alarm sounding",
+          "yes, the big window is there"),
+         "yes",
          "KeepAlive's full-screen prompt is still on, so this case would test nothing new.\n"
          "       Tap 'I'm OK', switch the setting off in KeepAlive > Settings, and start the case again.")
         ] + call_steps("Prompt window off") + [
@@ -1448,7 +1452,9 @@ def run_steps(phone, args, steps, directory, answers, progress):
         elif kind == "require":
             answer = ask(step[1], step[2])
             answers.append("%s\n  -> %s" % (step[1], answer))
-            if not answer.startswith(step[3]):
+            # only the one answer that rules the case out stops it. anything else,
+            #  the tester's own words included, is recorded and the case goes on
+            if answer.startswith(step[3]):
                 raise Failure(step[4])
         elif kind == "answer":
             wait_until_answered(phone, progress)
