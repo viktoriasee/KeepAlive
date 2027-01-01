@@ -297,7 +297,7 @@ cases:
     level: [H]
     coverage: hardware
     tests: []
-    note: The code has no handling of restricted settings. scripts/hw_test.py doctor reports the app-op.
+    note: The code has no handling of restricted settings. scripts/hw_test.py prepare sets the app-op over adb.
     hardware: release-checklist.md, Setup
 
   - id: SET-05
