@@ -60,7 +60,8 @@ is empty or wrong.
 5. Run `python scripts/hw_test.py selftest` once per phone and Android version. It tries
    every control the script uses (volumes, ringer mode, Do Not Disturb), puts things
    back, and says which ones work there. A case that needs one that does not work
-   stops at its first step.
+   stops at its first step. (On a Pixel 6 with Android 17 and GrapheneOS everything
+   works; volumes are set with `cmd audio set-volume`.)
 6. Run `python scripts/hw_test.py doctor`. It lists what every case needs and what
    must be off (Do Not Disturb, a headset, a call), and says what is left to do.
 7. Pair the Bluetooth headset for the headset cases. Each guided case says when to

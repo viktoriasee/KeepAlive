@@ -598,9 +598,11 @@ def precheck(phone, case_id):
 # the ways to set a stream volume over adb. which of them a phone accepts depends on
 #  its Android version, and a refused one fails quietly, so each is checked by reading
 #  the volume back
+#  Seen so far: on a Pixel 6 with Android 17 (GrapheneOS) "cmd audio set-volume" works and
+#  "cmd media_session ... --set" has no effect
 VOLUME_COMMANDS = (
-    ("cmd media_session", lambda s, v: ("cmd", "media_session", "volume", "--stream", s, "--set", v)),
     ("cmd audio set-volume", lambda s, v: ("cmd", "audio", "set-volume", s, v)),
+    ("cmd media_session", lambda s, v: ("cmd", "media_session", "volume", "--stream", s, "--set", v)),
     ("media volume", lambda s, v: ("media", "volume", "--stream", s, "--set", v)),
 )
 DND_ZEN = {"off": "0", "priority": "1", "none": "2", "alarms": "3"}
