@@ -1048,30 +1048,37 @@ CASES = {
         ("do", "In KeepAlive > Settings switch 'Show full-screen Are you there? prompt' ON again.")]),
     "SND-HEADSET": ("Headset: does the speaker ring too, and what makes the headset louder", [
         SETUP_FIRST, HEADSET_ON, ("set", "ringer", "normal"),
-        ("do", "From here on do not change any volume by hand: the script changes one at a time,\n"
-               "       so that it is clear which one does what. Have the headset within reach."),
-        ("set", "alarm-volume", "2"), ("set", "media-volume", "3")] + RING + [
+        ("do", "Both play the same sound, so they are judged one after the other.\n"
+               "       From here on do not change any volume by hand: the script changes one at a time.\n"
+               "       Have the headset within reach and something to muffle the phone (a cushion)."),
+        # the speaker as quiet as the phone allows, so that the headset can be heard
+        ("set", "alarm-volume", "1"), ("set", "media-volume", "3")] + RING + [
         ("show",),
-        ("do", "Listen for half a minute, to the phone and with the headset at your ear."),
-        ("record", 30),
-        ("ask", "Does the phone's speaker ring while the headset is connected?"),
-        ("ask", "How loud does the headset play?", HOW_LOUD),
-        ("ask", "Is the sound continuous, without restarts or stutter?",
-         ("yes, on both", "no, the speaker restarts or stutters", "no, the headset restarts or stutters",
-          "no, both do")),
-        ("do", "Keep the headset at your ear. The script now turns the ALARM volume up, nothing else."),
+        ("ask", "Part 1, the speaker. Headset off your ears. Does the phone's speaker ring?"),
+        ("do", "Keep the headset away. The script now turns the ALARM volume up, nothing else."),
         ("set", "alarm-volume", "7"),
         ("show",),
-        ("ask", "Alarm volume up: the headset is now", LOUDER),
         ("ask", "Alarm volume up: the phone's speaker is now", LOUDER),
-        ("do", "Keep listening. The script now turns the MEDIA volume up, nothing else."),
+        ("record", 20),
+        ("ask", "Is the speaker's sound continuous, without restarts or stutter?"),
+        ("do", "Part 2, the headset. The script turns the speaker down again. Put the phone under\n"
+               "       the cushion, or as far away as the headset still works, and put the headset on."),
+        ("set", "alarm-volume", "1"),
+        ("show",),
+        ("ask", "How loud does the headset play?", HOW_LOUD),
+        ("ask", "Is the headset's sound continuous, without restarts or stutter?"),
+        ("do", "Keep the headset on. The script now turns the MEDIA volume up, nothing else."),
         ("set", "media-volume", "25"),
         ("show",),
         ("ask", "Media volume up: the headset is now", LOUDER),
-        ("ask", "Media volume up: the phone's speaker is now", LOUDER),
-        ("record", 30),
-        ("ask", "On the LOCKED phone, press a volume key. Which volumes does the panel let you change\n"
-                "       by hand? (for example: only media, with a Bluetooth sign)", TEXT),
+        ("do", "Keep the headset on and the phone muffled. The script now turns the ALARM volume up,\n"
+               "       nothing else. Listen only for whether the HEADSET changes."),
+        ("set", "alarm-volume", "7"),
+        ("show",),
+        ("ask", "Alarm volume up: the headset is now", LOUDER),
+        ("record", 20),
+        ("ask", "Part 3. On the LOCKED phone, press a volume key. Which volumes does the panel let\n"
+                "       you change by hand? (for example: only media, with a Bluetooth sign)", TEXT),
         ANSWER,
         ("set", "alarm-volume", "restore"), ("set", "media-volume", "restore")]),
     "CON-02": ("After the waiting time: CON-02 and PST-01", [
