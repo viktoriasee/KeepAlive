@@ -82,6 +82,23 @@ def parse_alarm_output(dumpsys_audio):
     return "unknown"
 
 
+def parse_stream_levels(dumpsys_audio, stream_name):
+    """The volume steps Android keeps for one stream, per output device.
+
+    The audio dump has, under "- STREAM_ALARM:", a line such as
+    "Current: 2 (speaker): 7, 80 (bt_a2dp): 5, 40000000 (default): 4". Returned as
+    "speaker 7, bt_a2dp 5, default 4", or "" when the dump has no such line.
+    """
+    inside = False
+    for line in dumpsys_audio.splitlines():
+        if line.strip().startswith("- STREAM_"):
+            inside = line.strip() == "- %s:" % stream_name
+        elif inside and "Current:" in line:
+            pairs = re.findall(r"\(([^)]+)\):\s*(\d+)", line)
+            return ", ".join("%s %s" % pair for pair in pairs)
+    return ""
+
+
 def parse_lock_state(dumpsys_window):
     locked = re.search(
         r"mDreamingLockscreen=true|isKeyguardShowing=true|mShowingLockscreen=true|KeyguardShowing=true",
@@ -1036,6 +1053,7 @@ def volume_grid():
             steps += [
                 ("set", "media-volume", media),
                 ("set", "alarm-volume", alarm),
+                ("levels",),
                 ("ask", "%s: the HEADSET is" % label, HOW_LOUD),
                 ("ask", "%s: the phone's SPEAKER is" % label, HOW_LOUD),
             ]
@@ -1750,13 +1768,24 @@ def run_steps(phone, args, steps, directory, answers, progress):
             print("script: poke %s" % step[1])
             cmd_poke(phone, argparse.Namespace(what=step[1]))
         elif kind == "show":
+            audio = phone.dumpsys_audio()
             lines = [
                 "prompt: %s; alarm service: %s" % (phone.prompt_state(), phone.alarm_service()),
                 "alarm %s; media %s" % (phone.stream_volume(STREAM_ALARM), phone.stream_volume(STREAM_MUSIC)),
-                "alarm output: %s" % parse_alarm_output(phone.dumpsys_audio()),
+                "alarm output: %s" % parse_alarm_output(audio),
+                # what each output gets, which the ear cannot tell apart reliably
+                "steps per output, alarm stream: %s" % (parse_stream_levels(audio, "STREAM_ALARM") or "not listed"),
+                "steps per output, media stream: %s" % (parse_stream_levels(audio, "STREAM_MUSIC") or "not listed"),
             ]
             print("script: " + "\n        ".join(lines))
             answers.append("the phone reports: " + " | ".join(lines))
+        elif kind == "levels":
+            audio = phone.dumpsys_audio()
+            line = "steps per output: alarm stream [%s], media stream [%s]" % (
+                parse_stream_levels(audio, "STREAM_ALARM") or "not listed",
+                parse_stream_levels(audio, "STREAM_MUSIC") or "not listed")
+            print("script: " + line)
+            answers.append(line)
         elif kind == "snapshot":
             print("script: save the dumps")
             save_dumps(phone, directory)
