@@ -11,31 +11,42 @@ issue.
 The list works with a phone and nothing else. This is the copy kept with the measuring
 script; the one in the app's repository is the same list without this section.
 
-## The measuring script
+## Testing with the script running along
 
-[`scripts/hw_test.py`](../scripts/hw_test.py) reads what Android reports and sets what
-can be set over adb. It does not guide through the cases: the tables below do that. It
-needs a current Python 3 and adb.
+Much of what goes wrong in these tests cannot be seen or heard: a volume that was never
+set, a notification that Android refused, a sound that restarted. So keep
+[`scripts/hw_test.py`](../scripts/hw_test.py) running while you test. It needs a
+current Python 3 and adb, and the phone connected by cable.
 
-| Command | What it is for |
+1. **Once per phone:** `python scripts/hw_test.py selftest`. It tries every control the
+   script uses and says which ones work on this phone. On an unusual phone some may
+   not; the script then says what it cannot read, and the checklist still works by hand.
+2. **At the start of a session:** `python scripts/hw_test.py watch`, in a window you
+   leave open. It checks the phone and lists what is missing before you test. Then it
+   writes down every change the phone reports, with its time: ringer mode, the volume
+   step of each output, headset connected, locked or unlocked, a call, the pre-warning
+   coming and going, the app's alarm players, what Android did with the phone app's
+   full-screen notification, the next scheduled check.
+3. **While you test:** type a line into that window whenever you start a case or notice
+   something, for example `SND-04 start` or `headset stutters`. It goes into the same
+   timeline.
+4. **At the end:** Ctrl+C. Send `timeline.txt` with your results.
+
+The other commands are for a second window, when a case calls for them:
+
+| When | Command |
 | --- | --- |
-| `selftest` | Once per phone and Android version: which of the script's controls work there |
-| `state` | Ringer mode, volumes and the volume step of each output, the alarm's outputs, lock, call, SIM, the pre-warning, the phone app with its version and permissions |
-| `doctor` | `state`, plus what the app needs, the battery setting, and what is left to do |
-| `prepare` | Grants what the cases need, for a fresh install. Skips the app's own requests, so test those first |
-| `battery default` | Puts the app's battery setting back to Android's default |
-| `set ...` | Ringer mode, Do Not Disturb, alarm and media volume, airplane mode, each checked afterwards |
-| `wait-prompt` | Waits for the pre-warning with a timer, and says at once when none can come |
-| `record ID` | Samples the pre-warning and the app's alarm players once a second, and saves the dumps |
-| `snapshot ID` | Saves one dump of everything |
-| `volumes` | Nine settings of alarm and media volume while an alarm rings, with Android's volume step per output at each |
+| The app is freshly installed and you are not testing its own permission requests | `prepare` |
+| `watch` says the battery setting is not Android's default | `battery default` |
+| A case names a ringer mode, Do Not Disturb or a volume | `set ringer silent`, `set dnd alarms`, `set alarm-volume 1`, ...: quicker than by hand, and checked |
+| You want to know when the pre-warning is due, or why none comes | `wait-prompt` |
+| A sound case: is it one continuous sound? | `record SND-04 60` while it rings: counts the app's alarm players each second |
+| SND-03, how loud the headset is | `volumes` while an alarm rings: nine settings, with Android's figures at each |
+| Something odd that you want to keep | `snapshot NAME` |
 
-Results go to `hw-results/`, which is not committed. On a Pixel 6 with Android 17 and
-GrapheneOS every control works; volumes are set with `cmd audio set-volume`.
-
-A version of the script that guided through each case step by step is kept on the
-branch `hw-test-guided`. It was dropped because the questions went stale faster than
-the measurements, and a checklist does that part better.
+A version of the script that guided through each case with questions is kept on the
+branch `hw-test-guided`. It was dropped because its questions went stale faster than
+the measurements.
 
 ## What you need
 

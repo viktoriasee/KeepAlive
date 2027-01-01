@@ -19,8 +19,10 @@ dumpsys; the logcat excerpt is only useful on debug builds.
 
     python scripts/hw_test.py [-s SERIAL] [-p PACKAGE] [-o DIR] COMMAND [ARGS]
 
-Run "selftest" once per phone and Android version: the adb commands differ between
-versions and fail quietly.
+Start with "watch" and leave it running while you test: it checks the phone, says what
+is missing, and then keeps a timeline of every change the phone reports and of the
+notes you type. Run "selftest" once per phone and Android version: the adb commands
+differ between versions and fail quietly.
 """
 
 
@@ -1001,6 +1003,181 @@ def cmd_volumes(phone, args):
         print("\nVolumes put back. Saved to %s" % (directory / "volumes.txt"))
 
 
+# ---- watching along ------------------------------------------------------------------
+#
+# The tester works through the checklist freely. This keeps a record next to it: every
+# change the phone reports, with its time, and whatever the tester types. It asks
+# nothing and prescribes nothing, and it depends only on Android, not on the app's
+# texts. Much of what goes wrong in a sound or call test cannot be seen or heard: a
+# volume that was never set, a notification Android refused, a player that restarted.
+
+WATCH_EVERY_S = 2
+
+
+def age_seconds(text, key):
+    """The age in seconds of "key=+1h2m3s456ms ago" in an appops answer, or None."""
+    match = re.search(r"%s=\+([0-9dhms]+?)(?:\d+ms)? ago" % key, text)
+    if not match:
+        return None
+    units = {"d": 86400, "h": 3600, "m": 60, "s": 1}
+    return sum(int(n) * units[u] for n, u in re.findall(r"(\d+)([dhms])", match.group(1)))
+
+
+def watch_reading(phone, uid, slow):
+    """What is compared from one look at the phone to the next."""
+    audio = phone.dumpsys_audio()
+    players = parse_alarm_players(audio, uid)
+    reading = {
+        "ringer mode": parse_ringer_mode(audio),
+        "do not disturb": parse_dnd_mode(phone.shell("settings", "get", "global", "zen_mode")),
+        "alarm output": parse_alarm_output(audio).replace("Devices: ", ""),
+        "alarm steps per output": parse_stream_levels(audio, "STREAM_ALARM") or "not listed",
+        "media steps per output": parse_stream_levels(audio, "STREAM_MUSIC") or "not listed",
+        "screen": phone.lock_state(),
+        "call": parse_call_state(phone.shell("dumpsys", "telephony.registry")),
+        "pre-warning": phone.prompt_state(),
+        "alarm service": phone.alarm_service(),
+        "app's alarm players": "%d playing%s" % (
+            sum(1 for line in players if "state:started" in line),
+            (", ids " + " ".join(sorted(set(re.findall(r"piid:\d+", " ".join(players))))))
+            if players else ""),
+    }
+    if reading["alarm steps per output"] == "not listed":
+        # a phone whose audio dump this script cannot read: the plain volumes at least
+        reading["alarm volume"] = phone.stream_volume(STREAM_ALARM)
+        reading["media volume"] = phone.stream_volume(STREAM_MUSIC)
+    if slow:
+        # these cost more adb calls and change rarely
+        reading["SIM"] = sim_state(phone)
+        due = next_check(phone)
+        reading["next check"] = due.strftime("%H:%M") if due else (
+            "scheduled" if monitoring_seems_on(phone) else "NONE scheduled: monitoring is off")
+        reading["battery setting"] = battery_setting(phone)
+        reading["airplane mode"] = (
+            "on" if phone.shell("settings", "get", "global", "airplane_mode_on").strip() == "1" else "off")
+    return reading
+
+
+# what a change usually means, said once next to the change. Android's behaviour only
+HINTS = {
+    ("pre-warning", PROMPT_FALLBACK):
+        "the app does not play the alarm itself; the notification makes the sound (quieter, and silent in silent mode)",
+    ("alarm service", "not running"): "the app's alarm has stopped",
+    ("call", "ringing"): "note what is on top of the screen now",
+    ("screen", "unlocked"): "an unlock answers a pre-warning, unless apps to monitor are selected",
+}
+
+
+def cmd_watch(phone, args):
+    """Run along with a test session and keep a timeline of what the phone reports."""
+    directory = result_dir(phone, argparse.Namespace(out=args.out, id=args.id or "session-" + datetime.now().strftime("%H%M")))
+    log_path = directory / "timeline.txt"
+    uid = phone.uid()
+
+    def log(text, show=True):
+        line = "%s  %s" % (clock(), text)
+        with open(log_path, "a", encoding="utf-8") as handle:
+            handle.write(line + "\n")
+        if show:
+            print(line)
+
+    # the start: is this phone usable at all, and is the app ready
+    print("Checking the phone first.\n")
+    state = "\n".join(phone.state_lines())
+    write(directory / "state-at-start.txt", state + "\n")
+    print(state)
+    problems = []
+    for what, stream in (("alarm-volume", STREAM_ALARM), ("media-volume", STREAM_MUSIC)):
+        if volume_number(phone.stream_volume(stream)) is None:
+            problems.append("cannot read the %s on this phone: run 'selftest'" % what)
+    if parse_stream_levels(phone.dumpsys_audio(), "STREAM_ALARM") == "":
+        problems.append("cannot read the volume step per output on this phone: loudness will not be in the timeline")
+    missing = missing_requirements(phone)
+    if missing:
+        problems.append("the app lacks: %s. Run 'prepare', unless you are testing the app's own requests"
+                        % ", ".join(entry[0] for entry in missing))
+    if battery_setting(phone) != "optimised":
+        problems.append("battery setting is %s, not Android's default: run 'battery default'" % battery_setting(phone))
+    if not monitoring_seems_on(phone):
+        problems.append("no check is scheduled: switch monitoring on in KeepAlive, or no pre-warning will come")
+    if sim_state(phone) == "none":
+        problems.append("no usable SIM: no alert SMS can go out and the phone cannot be called")
+    print()
+    if problems:
+        print("Before you test:")
+        for problem in problems:
+            print("  - " + problem)
+    else:
+        print("The phone is ready.")
+    for problem in problems:
+        log("AT START: " + problem, show=False)
+
+    print("\nWatching. Work through the checklist as you like; leave this window open.")
+    print("Type a line and press Enter at any time to add a note, for example the ID of the")
+    print("case you are starting ('SND-04 start') or what you see and hear. Ctrl+C ends it.\n")
+    log("watching %s on %s, Android %s" % (phone.package, phone.prop("ro.product.model"),
+                                            phone.prop("ro.build.version.release")))
+
+    # notes are read on a thread, so that watching goes on while nothing is typed
+    import queue
+    import threading
+    notes = queue.Queue()
+
+    def read_notes():
+        while True:
+            try:
+                notes.put(input())
+            except (EOFError, KeyboardInterrupt):
+                return
+
+    threading.Thread(target=read_notes, daemon=True).start()
+
+    dialer = phone.default_dialer()
+    last = {}
+    last_refused = last_allowed = 0.0
+    looks = 0
+    try:
+        while True:
+            began = time.monotonic()
+            while not notes.empty():
+                note = notes.get().strip()
+                if note:
+                    log("NOTE: " + note, show=False)
+            reading = watch_reading(phone, uid, slow=looks % 8 == 0)
+            for key, value in reading.items():
+                if key not in last:
+                    log("%s: %s" % (key, value), show=looks > 0)
+                elif last[key] != value:
+                    hint = HINTS.get((key, value))
+                    log("%s: %s  ->  %s%s" % (key, last[key], value, "   (%s)" % hint if hint else ""))
+                last[key] = value
+            # what Android did with the phone app's full-screen notification, which is how
+            #  an incoming call gets to the front of a locked phone
+            if dialer and reading["call"] != "no call":
+                answer = phone.shell("cmd", "appops", "get", dialer, "USE_FULL_SCREEN_INTENT")
+                refused, allowed = age_seconds(answer, "rejectTime"), age_seconds(answer, "time")
+                now = time.time()
+                if refused is not None and refused < 20 and now - last_refused > 30:
+                    log("phone app %s: Android REFUSED its full-screen notification" % dialer)
+                    last_refused = now
+                if allowed is not None and allowed < 20 and now - last_allowed > 30:
+                    log("phone app %s: Android allowed its full-screen notification" % dialer)
+                    last_allowed = now
+            looks += 1
+            time.sleep(max(0.2, WATCH_EVERY_S - (time.monotonic() - began)))
+    except KeyboardInterrupt:
+        pass
+    finally:
+        log("stopped watching", show=False)
+        try:
+            save_dumps(phone, directory)
+            save_app_log(phone, directory)
+        except Exception:
+            pass
+        print("\nThe timeline is in %s" % log_path)
+        print("Send it with your results. Times are this computer's local time.")
+
+
 # ---- main ----------------------------------------------------------------------------
 
 
@@ -1021,6 +1198,9 @@ def build_parser():
         sub.set_defaults(run=run)
         return sub
 
+    add("watch", cmd_watch, "run along with a test session: checks the phone, then keeps a timeline of "
+                            "everything it reports and of the notes you type"
+        ).add_argument("id", nargs="?", help="a name for the result folder (default: session-HHMM)")
     add("selftest", cmd_selftest, "try every control the script uses and say which ones work on this phone")
     add("state", cmd_state, "what Android reports: sound, outputs, lock, call, SIM, pre-warning, phone app")
     add("doctor", cmd_doctor, "state, plus what the app needs and what is left to do")
@@ -1077,7 +1257,7 @@ def keep_computer_awake():
         return None
 
 
-LONG_COMMANDS = ("wait-prompt", "record", "volumes")
+LONG_COMMANDS = ("watch", "wait-prompt", "record", "volumes")
 
 
 def main(argv=None):
