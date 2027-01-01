@@ -1019,6 +1019,25 @@ HEADSET_OFF = ("headset", False)
 ANSWER = ("answer",)
 RESTORE = [("set", "ringer", "normal"), ("set", "dnd", "off")]
 
+def volume_grid():
+    """Every combination of three alarm and three media volumes, within one pre-warning.
+
+    The media volume is the outer loop, so that the headset changes in three clear
+    steps and the alarm volume is compared at each of them.
+    """
+    steps = []
+    for media in ("3", "13", "25"):
+        for alarm in ("1", "4", "7"):
+            label = "alarm %s, media %s" % (alarm, media)
+            steps += [
+                ("set", "media-volume", media),
+                ("set", "alarm-volume", alarm),
+                ("ask", "%s: the HEADSET is" % label, HOW_LOUD),
+                ("ask", "%s: the phone's SPEAKER is" % label, HOW_LOUD),
+            ]
+    return steps
+
+
 CASES = {
     "SETUP": ("SET-01 to SET-04 on a fresh install", [
         ("do", "Install the build under test and open it. Do not grant anything yet."),
@@ -1196,6 +1215,15 @@ CASES = {
                 "       you change by hand? (for example: only media, with a Bluetooth sign)", TEXT),
         ANSWER,
         ("set", "alarm-volume", "restore"), ("set", "media-volume", "restore")]),
+    "SND-VOLUMES": ("Headset and speaker at nine volume settings, in one pre-warning", [
+        SETUP_FIRST, HEADSET_ON, ("set", "ringer", "normal"),
+        ("do", "This takes about five minutes once the pre-warning rings. Do not change any volume\n"
+               "       by hand. Keep the headset at your ear but not pressed on: some steps are very loud.\n"
+               "       Judge the headset and the speaker separately, lifting the headset if you need to."),
+        ("set", "alarm-volume", "1"), ("set", "media-volume", "3")] + RING + [
+        ("show",)] + volume_grid() + [
+        ("record", 10),
+        ANSWER]),
     "CON-02": ("After the waiting time: CON-02 and PST-01", [
         SETUP_FIRST,
         ("do", "Set up two enabled test contacts and one disabled one. Have their phones at hand.")] + RING + [
