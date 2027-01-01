@@ -36,6 +36,9 @@ import time
 from datetime import datetime
 from pathlib import Path
 
+# the day this script last changed what it reads or how; it goes into every record
+SCRIPT_VERSION = "2027-01-01"
+
 PROMPT_NOTIFICATION_ID = 1
 SOUNDLESS_CHANNEL = "AlertNotificationSilentChannel"
 ALARM_SERVICE = "AreYouThereAlarmService"
@@ -76,6 +79,36 @@ def parse_dnd_mode(zen_mode):
         "2": "total silence",
         "3": "alarms only",
     }.get(zen_mode.strip(), "unknown")
+
+
+def parse_audio_outputs(dumpsys_audio):
+    """Every output device any stream is routed to, as "bt_a2dp, hearing_aid, speaker".
+
+    A hearing aid or an LE Audio device shows up here under its own name when it is
+    connected, whichever stream Android gives it.
+    """
+    names = set()
+    for line in dumpsys_audio.splitlines():
+        if line.strip().startswith("Devices:"):
+            names.update(re.findall(r"([A-Za-z_][A-Za-z0-9_]*)\(", line))
+    return ", ".join(sorted(names)) or "not listed"
+
+
+def parse_network(telephony_registry):
+    """Whether the phone has mobile service: "in service", "no service", "radio off" or "unknown"."""
+    match = re.search(r"mVoiceRegState=(\d)", telephony_registry) or re.search(
+        r"mServiceState=\{?\s*(\d)", telephony_registry)
+    states = {"0": "in service", "1": "no service", "2": "emergency calls only", "3": "radio off"}
+    return states.get(match.group(1), "unknown") if match else "unknown"
+
+
+def parse_adb_version(adb_version):
+    """"1.0.41, platform-tools 35.0.2" from the output of "adb version"."""
+    protocol = re.search(r"Android Debug Bridge version (\S+)", adb_version)
+    tools = re.search(r"Version (\S+)", adb_version)
+    if not protocol:
+        return "unknown"
+    return protocol.group(1) + (", platform-tools %s" % tools.group(1) if tools else "")
 
 
 def parse_alarm_output(dumpsys_audio):
@@ -853,7 +886,21 @@ def write(path, text):
     path.write_text(text, encoding="utf-8")
 
 
+def environment_lines(phone):
+    """What ran the test: needed to repeat it, and to explain a difference."""
+    import platform
+    return [
+        "script:   hw_test.py of %s" % SCRIPT_VERSION,
+        "adb:      %s" % parse_adb_version(phone.adb("version")),
+        "python:   %s" % platform.python_version(),
+        "computer: %s %s" % (platform.system(), platform.release()),
+    ]
+
+
 def save_dumps(phone, directory):
+    write(directory / "environment.txt", "\n".join(environment_lines(phone)) + "\n")
+    # for hearing aids and other Bluetooth devices: what is paired and connected
+    write(directory / "bluetooth.txt", phone.shell("dumpsys", "bluetooth_manager"))
     write(directory / "dumpsys-audio.txt", phone.dumpsys_audio())
     write(directory / "notifications.txt", phone.dumpsys_notification())
     write(directory / "services.txt", phone.dumpsys_services())
@@ -1027,14 +1074,17 @@ def watch_reading(phone, uid, slow):
     """What is compared from one look at the phone to the next."""
     audio = phone.dumpsys_audio()
     players = parse_alarm_players(audio, uid)
+    registry = phone.shell("dumpsys", "telephony.registry")
     reading = {
+        "call": parse_call_state(registry),
+        "mobile network": parse_network(registry),
         "ringer mode": parse_ringer_mode(audio),
         "do not disturb": parse_dnd_mode(phone.shell("settings", "get", "global", "zen_mode")),
         "alarm output": parse_alarm_output(audio).replace("Devices: ", ""),
+        "audio outputs in use": parse_audio_outputs(audio),
         "alarm steps per output": parse_stream_levels(audio, "STREAM_ALARM") or "not listed",
         "media steps per output": parse_stream_levels(audio, "STREAM_MUSIC") or "not listed",
         "screen": phone.lock_state(),
-        "call": parse_call_state(phone.shell("dumpsys", "telephony.registry")),
         "pre-warning": phone.prompt_state(),
         "alarm service": phone.alarm_service(),
         "app's alarm players": "%d playing%s" % (
@@ -1066,6 +1116,71 @@ HINTS = {
     ("call", "ringing"): "note what is on top of the screen now",
     ("screen", "unlocked"): "an unlock answers a pre-warning, unless apps to monitor are selected",
 }
+
+
+# While the cable is off (a blockout bag, a walk to a place without reception) the
+#  computer cannot ask the phone anything. So a small recorder runs on the phone itself
+#  for the whole session and writes the few things that matter then to a file, which is
+#  read back when the phone answers again. It needs nothing installed: a shell loop.
+RECORDER_SCRIPT = "/data/local/tmp/keepalive-hwtest.sh"
+RECORDER_LOG = "/data/local/tmp/keepalive-hwtest.log"
+RECORDER_EVERY_S = 5
+
+
+def start_recorder(phone, uid):
+    import tempfile
+    script = """#!/system/bin/sh
+# written by hw_test.py; safe to delete
+while true; do
+  echo "@@ $(date +%%s)"
+  dumpsys telephony.registry | grep -m 3 -E "mCallState=|mVoiceRegState=|mServiceState=" | cut -c1-240
+  dumpsys notification --noredact | grep -E "NotificationRecord.*pkg=%(pkg)s " | cut -c1-240
+  echo "svc=$(dumpsys activity services %(pkg)s | grep -c %(service)s)"
+  echo "air=$(settings get global airplane_mode_on)"
+  dumpsys audio | grep -E "mode \\(internal\\)|u/pid: ?%(uid)s/" | cut -c1-240
+  sleep %(every)d
+done
+""" % {"pkg": phone.package, "service": ALARM_SERVICE, "uid": uid, "every": RECORDER_EVERY_S}
+    stop_recorder(phone)
+    with tempfile.NamedTemporaryFile("w", suffix=".sh", delete=False, newline="\n") as handle:
+        handle.write(script)
+    try:
+        phone.adb("push", handle.name, RECORDER_SCRIPT)
+    finally:
+        os.unlink(handle.name)
+    phone.shell("rm -f %s; nohup sh %s > %s 2>/dev/null &" % (RECORDER_LOG, RECORDER_SCRIPT, RECORDER_LOG))
+    time.sleep(1.5)
+    return "@@" in phone.shell("head", "-n", "1", RECORDER_LOG)
+
+
+def stop_recorder(phone):
+    phone.shell("pkill -f keepalive-hwtest.sh; rm -f %s %s" % (RECORDER_SCRIPT, RECORDER_LOG))
+
+
+def parse_recorder(text, package, uid):
+    """The recorder's file as [(unix time, reading)], with the keys watch_reading uses."""
+    entries = []
+    for block in text.split("@@ ")[1:]:
+        first, _, rest = block.partition("\n")
+        if not first.strip().isdigit():
+            continue
+        players = parse_alarm_players(rest, uid)
+        service = re.search(r"svc=(\d+)", rest)
+        airplane = re.search(r"air=(\d)", rest)
+        reading = {
+            "call": parse_call_state(rest),
+            "mobile network": parse_network(rest),
+            "pre-warning": parse_prompt_state(rest, package),
+            "alarm service": "running" if service and service.group(1) != "0" else "not running",
+            "ringer mode": parse_ringer_mode(rest),
+            "airplane mode": "on" if airplane and airplane.group(1) == "1" else "off",
+            "app's alarm players": "%d playing%s" % (
+                sum(1 for line in players if "state:started" in line),
+                (", ids " + " ".join(sorted(set(re.findall(r"piid:\d+", " ".join(players))))))
+                if players else ""),
+        }
+        entries.append((int(first.strip()), reading))
+    return entries
 
 
 def cmd_watch(phone, args):
@@ -1117,6 +1232,12 @@ def cmd_watch(phone, args):
     print("case you are starting ('SND-04 start') or what you see and hear. Ctrl+C ends it.\n")
     log("watching %s on %s, Android %s" % (phone.package, phone.prop("ro.product.model"),
                                             phone.prop("ro.build.version.release")))
+    for line in environment_lines(phone):
+        log(line, show=False)
+    recorder = start_recorder(phone, uid)
+    log("recorder on the phone: %s" % (
+        "running; it bridges the time without a cable" if recorder
+        else "NOT running on this phone; time without a cable will be a gap"), show=not recorder)
 
     # notes are read on a thread, so that watching goes on while nothing is typed
     import queue
@@ -1136,6 +1257,30 @@ def cmd_watch(phone, args):
     last = {}
     last_refused = last_allowed = 0.0
     looks = 0
+    lost_at = None
+
+    def replay_gap(since, until):
+        """Put what the phone recorded by itself into the timeline, for the time without a cable."""
+        entries = [(at, r) for at, r in parse_recorder(phone.shell("cat", RECORDER_LOG), phone.package, uid)
+                   if since - RECORDER_EVERY_S <= at <= until]
+        if not entries:
+            log("the phone recorded nothing for the time without a cable: that time is a gap")
+            return
+        shown = 0
+        for at, recorded in entries:
+            stamp = datetime.fromtimestamp(at).strftime("%H:%M:%S")
+            for key, value in recorded.items():
+                if value == "unknown":
+                    continue        # the recorder caught no line for it this time
+                if key in last and last[key] != value:
+                    line = "%s  (recorded on the phone) %s: %s  ->  %s" % (stamp, key, last[key], value)
+                    with open(log_path, "a", encoding="utf-8") as handle:
+                        handle.write(line + "\n")
+                    print(line)
+                    shown += 1
+                last[key] = value
+        log("from the phone's own record of that time: %d looks, %d changes" % (len(entries), shown))
+
     try:
         while True:
             began = time.monotonic()
@@ -1143,6 +1288,17 @@ def cmd_watch(phone, args):
                 note = notes.get().strip()
                 if note:
                     log("NOTE: " + note, show=False)
+            if phone.adb("get-state").strip() != "device":
+                if lost_at is None:
+                    lost_at = time.time()
+                    log("CONNECTION LOST: the phone does not answer (cable off, or in a bag). "
+                        "Notes still go into the timeline")
+                time.sleep(WATCH_EVERY_S)
+                continue
+            if lost_at is not None:
+                log("connection back after %s" % minutes_seconds(time.time() - lost_at))
+                replay_gap(lost_at, time.time())
+                lost_at = None
             reading = watch_reading(phone, uid, slow=looks % 8 == 0)
             for key, value in reading.items():
                 if key not in last:
@@ -1170,6 +1326,10 @@ def cmd_watch(phone, args):
     finally:
         log("stopped watching", show=False)
         try:
+            recorded = phone.shell("cat", RECORDER_LOG)
+            if "@@" in recorded:
+                write(directory / "recorded-on-the-phone.txt", recorded)
+            stop_recorder(phone)
             save_dumps(phone, directory)
             save_app_log(phone, directory)
         except Exception:

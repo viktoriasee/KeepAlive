@@ -32,6 +32,23 @@ current Python 3 and adb, and the phone connected by cable.
    timeline.
 4. **At the end:** Ctrl+C. Send `timeline.txt` with your results.
 
+Three things `watch` does that matter for particular cases:
+
+- **Without a cable.** In a blockout bag, or on the way to a place without reception,
+  the computer cannot ask the phone anything. `watch` therefore starts a small recorder
+  on the phone itself. When the phone answers again, what it recorded in between (the
+  pre-warning, the alarm, a call, whether the mobile network was in service, airplane
+  mode) is put into the timeline, marked "recorded on the phone". Leave `watch` running
+  while the cable is off, and keep typing notes. If the timeline says the phone
+  recorded nothing, the recorder did not survive on that phone, and the time is a gap.
+- **Hearing aids and other audio devices.** The timeline lists every audio output in
+  use and the outputs of the alarm, so a hearing aid shows up when it connects, and the
+  Bluetooth state is saved at the end (`bluetooth.txt`). Pairing itself is not an
+  event; type a note when you pair. This has not been tried with a hearing aid yet.
+- **What ran the test.** The timeline starts with the version of the script, of adb and
+  of Python, and the computer's system. No minimum version of adb is enforced: none is
+  known to be needed for a cable. Wi-Fi debugging needs platform-tools 30 or newer.
+
 The other commands are for a second window, when a case calls for them:
 
 | When | Command |
