@@ -1,7 +1,10 @@
-# Every recorded problem and the test that pins it down.
+# A work log: every problem found while testing KeepAlive 1.5.x on real phones, the
+# tests that exist for it, and what the hardware runs showed. It is not kept in step
+# with the app: read the dates in the notes. The checklist in release-checklist.md is
+# what to test from.
 #
 # level:    U = JVM unit test (Robolectric), I = instrumented test on an emulator in CI,
-#           H = hardware test on a real phone, see release-checklist.md
+#           H = hardware test on a real phone
 # coverage: covered  - a test in CI checks the expected behaviour
 #           partial  - the decision is tested, the effect on a real phone is not
 #           none     - nothing in CI checks it
@@ -9,10 +12,7 @@
 #           n/a      - context, tooling or discarded
 #
 # The tests were matched by their names and class comments at e806449 (1.5.3 plus
-# #259). They were not run for this mapping, and none of them was checked against
-# the build that showed the defect.
-#
-# Unit tests live in app/src/test, instrumented tests in app/src/androidTest.
+# #259). They were not run for this mapping.
 
 cases:
   - id: SND-01
@@ -54,7 +54,7 @@ cases:
       same: with the headset connected, moving it from 6 to 3 changed the speaker's
       alarm step and left the headset's at 6. On the locked phone only
       the media volume (shown with a Bluetooth sign) can be changed by hand.
-    hardware: release-checklist.md, Sound (run SND-HEADSET, SND-VOLUMES, SND-VOLUMES-CLOCK)
+    hardware: release-checklist.md, Sound
 
   - id: SND-04
     symptom: With a headset the alarm plays on the speaker only and restarts irregularly
@@ -212,7 +212,7 @@ cases:
       call screen during the pre-warning; WhatsApp does not. To be reported to the
       phone app's project; whether KeepAlive should work around it is for the
       maintainer to decide.
-    hardware: release-checklist.md, Phone calls (run CAL-01 or CAL-02 once per phone app)
+    hardware: release-checklist.md, Phone calls
 
   - id: CAL-03
     symptom: After unlocking during a call the prompt covers the hang-up button
@@ -385,7 +385,7 @@ cases:
       well. The second is the hard one, because the phone's storage is still locked.
       It needs a SIM without a PIN lock: a locked SIM cannot send at all, which the
       app cannot help but the user should be told (see SYS-07).
-    hardware: release-checklist.md, Reboot (run SYS-01, SYS-01-ALERT)
+    hardware: release-checklist.md, Reboot
 
   - id: SYS-02
     symptom: Network outage at the time of the alert
@@ -399,7 +399,7 @@ cases:
       The retry of #259 is unit-tested with faked send results. Airplane mode and no
       service are not told apart. On a phone the second needs a blockout (Faraday) bag
       or a place known to have no reception.
-    hardware: release-checklist.md, After the waiting time (run SYS-02, SYS-02-NOSERVICE)
+    hardware: release-checklist.md, After the waiting time
 
   - id: SYS-07
     symptom: The app does not tell the user when there is no usable SIM
@@ -419,7 +419,7 @@ cases:
       sending regardless, warn on the main screen and by notification while the SIM is
       not ready, and notify again for every alert that could not be sent. To be decided
       by the maintainer.
-    hardware: release-checklist.md, After the waiting time (run SYS-07)
+    hardware: release-checklist.md, After the waiting time
 
   - id: SYS-03
     symptom: Notification cooldown ruled out as a cause
