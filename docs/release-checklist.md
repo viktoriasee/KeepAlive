@@ -135,6 +135,7 @@ A second phone calls the test phone while the prompt rings and the phone is lock
 | CON-02 | Two enabled contacts, one disabled. Let the waiting time run out | Each enabled contact gets exactly one alert SMS, the disabled one none | `snapshot CON-02` |
 | PST-01 | Same run | Record what the phone shows and plays after the alert (open decision) | `snapshot PST-01` |
 | SYS-02 | `set airplane on` before the waiting time runs out, off 15 minutes later | The SMS is sent once the network is back, or the user is told | `snapshot SYS-02` before and after |
+| SYS-07 | `run SYS-07`: no SIM, or the SIM switched off, Wi-Fi on | Open: record whether the app says that no alert SMS can be sent, before and after the waiting time | `state` reports the SIM |
 | SYS-02 | Radio on, no service (a shielded place) | As above | - |
 
 ### Reboot

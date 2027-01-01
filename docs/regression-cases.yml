@@ -337,6 +337,20 @@ cases:
     note: The retry of #259 is unit-tested with faked send results. Airplane mode and no service are not told apart.
     hardware: release-checklist.md, After the waiting time
 
+  - id: SYS-07
+    symptom: The app does not tell the user when there is no usable SIM
+    level: [U, H]
+    coverage: none
+    tests: []
+    note: >
+      Without a SIM, or with the SIM switched off, no alert SMS can go out. Someone who
+      calls over Wi-Fi with a messenger may not notice a missing SIM. SmsAlertSender has
+      the SIM check commented out, so that an alert is never held back by mistake;
+      nothing warns the user either. Proposed: keep sending regardless, and show a
+      warning on the main screen and a notification when the SIM is not ready. To be
+      decided by the maintainer. What the app shows today is to be recorded first.
+    hardware: release-checklist.md, After the waiting time (run SYS-07)
+
   - id: SYS-03
     symptom: Notification cooldown ruled out as a cause
     level: []

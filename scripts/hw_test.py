@@ -348,6 +348,11 @@ class Phone:
             "alarm output:   %s" % parse_alarm_output(audio),
             "screen:         %s" % self.lock_state(),
             "call:           %s" % parse_call_state(self.shell("dumpsys", "telephony.registry")),
+            "SIM:            %s" % {
+                "ready": "ready",
+                "none": "NONE: no alert SMS can be sent and the phone cannot be called (SYS-07)",
+                "unknown": "unknown (%s)" % self.prop("gsm.sim.state"),
+            }[parse_sim_state(self.prop("gsm.sim.state"))],
             "prompt:         %s" % self.prompt_state(),
             "alarm service:  %s" % self.alarm_service(),
         ] + self.phone_app_lines()
@@ -449,6 +454,20 @@ def require_monitoring(phone):
             )
 
 
+def parse_sim_state(gsm_sim_state):
+    """'ready', 'none' or 'unknown' from the property gsm.sim.state (one entry per slot)."""
+    states = [s.strip().upper() for s in gsm_sim_state.split(",") if s.strip()]
+    if any(s in ("LOADED", "READY") for s in states):
+        return "ready"
+    if states and all(s in ("ABSENT", "NOT_READY", "UNKNOWN", "CARD_IO_ERROR") for s in states):
+        return "none"
+    return "unknown"
+
+
+def sim_state(phone):
+    return parse_sim_state(phone.prop("gsm.sim.state"))
+
+
 def headset_connected(phone):
     output = parse_alarm_output(phone.dumpsys_audio()).lower()
     return any(word in output for word in ("bt_", "ble_", "headset", "headphone", "hearing", "usb_"))
@@ -540,6 +559,13 @@ def precheck(phone, case_id):
             "the app lacks: %s.\n       Run 'prepare' first; the script grants them."
             % ", ".join(entry[0] for entry in missing)
         )
+    if sim_state(phone) == "none":
+        if case_id.startswith("CAL") or case_id in ("CON-02", "SYS-02"):
+            raise Failure(
+                "this phone has no usable SIM. It cannot be called and cannot send the alert SMS,\n"
+                "       so this case cannot run here. The sound cases can."
+            )
+        print("note: this phone has no usable SIM. Nothing is sent if the waiting time runs out.\n")
     require_monitoring(phone)
     phone.shell("cmd", "notification", "set_dnd", "off")
 
@@ -996,6 +1022,20 @@ CASES = {
         ("ask", "CON-02: how many did the disabled contact get?", ("none", "one", "more than one")),
         ("ask", "PST-01: what does the phone show and play after the alert?", TEXT),
         ("do", "Unlock the phone and turn monitoring on again.")]),
+    "SYS-07": ("No SIM: does KeepAlive tell the user that no alert can be sent", [
+        ("do", "Use a phone without a SIM, or take the SIM out (or switch it off under\n"
+               "       Settings > Network & internet > SIMs). Leave Wi-Fi on."),
+        ("show",),
+        ("do", "Open KeepAlive with an SMS contact set and monitoring on."),
+        ("ask", "Does the main screen say anywhere that no alert SMS can be sent?"),
+        ("ask", "Is there a notification from KeepAlive about it?"),
+        ("do", "In KeepAlive's settings send a test alert SMS."),
+        ("ask", "What does the app show after the test?", TEXT)] + RING + [
+        ("pause", 11, "Do not answer the pre-warning: the waiting time has to run out."),
+        ("snapshot",),
+        ("ask", "What does the phone show and play after the waiting time ran out?", TEXT),
+        ("ask", "Does anything tell the user that the alert was NOT sent?"),
+        ("do", "Unlock the phone, put the SIM back if you took it out, and turn monitoring on again.")]),
     "SYS-02": ("Airplane mode when the alert is due (needs USB, not Wi-Fi debugging)", [
         SETUP_FIRST] + RING + [
         ("set", "airplane", "on"),
