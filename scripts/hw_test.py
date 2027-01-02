@@ -487,6 +487,7 @@ class Phone:
         ]
 
     def state_lines(self):
+        registry = self.shell("dumpsys", "telephony.registry")
         audio = self.dumpsys_audio()
         version = re.search(r"versionName=\S+", self.shell("dumpsys", "package", self.package))
         return [
@@ -506,7 +507,11 @@ class Phone:
             "  steps per output, media stream: %s" % (parse_stream_levels(audio, "STREAM_MUSIC") or "not listed"),
             "screen:         %s" % self.lock_state(),
             "window in front: %s" % parse_front_window(self.shell("dumpsys", "window")),
-            "call:           %s" % parse_call_state(self.shell("dumpsys", "telephony.registry")),
+            "call:           %s" % parse_call_state(registry),
+            "mobile network: %s (per SIM slot: %s)" % (
+                parse_network(registry), ", ".join(current_service_states(registry)) or "not listed"),
+            "airplane mode:  %s" % (
+                "on" if self.shell("settings", "get", "global", "airplane_mode_on").strip() == "1" else "off"),
             "SIM:            %s" % {
                 "ready": "ready",
                 "none": "NONE: no alert SMS can be sent and the phone cannot be called (SYS-07)",
