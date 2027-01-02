@@ -130,6 +130,18 @@ class AnswersSeenOnPhones(unittest.TestCase):
         self.assertEqual(hw.parse_app_behind(shown), "the same")
         self.assertEqual(hw.parse_app_behind(""), "unknown")
 
+    def test_sim_lock(self):
+        # the form of Android's UiccCardApplication dump; not yet seen from a real phone
+        self.assertEqual(hw.parse_sim_lock("mPin1State=PINSTATE_ENABLED_VERIFIED\nmIccLockEnabled=true"), "on")
+        self.assertEqual(hw.parse_sim_lock("mPin1State=PINSTATE_ENABLED_NOT_VERIFIED"), "on, and the PIN has not been entered")
+        self.assertEqual(hw.parse_sim_lock("mPin1State=PINSTATE_DISABLED\nmIccLockEnabled=false"), "off")
+        self.assertEqual(hw.parse_sim_lock("mPin1State=PINSTATE_UNKNOWN\nmPin1State=PINSTATE_ENABLED_VERIFIED"), "on")
+        self.assertEqual(hw.parse_sim_lock("mPin1State=PINSTATE_ENABLED_BLOCKED"), "blocked")
+        self.assertEqual(hw.parse_sim_lock(""), "unknown")
+        self.assertEqual(hw.parse_sim_state("PIN_REQUIRED"), "locked")
+        self.assertEqual(hw.parse_sim_state("ABSENT,PIN_REQUIRED"), "locked")
+        self.assertEqual(hw.parse_sim_state("LOADED"), "ready")
+
     def test_app_op_never_set_with_a_default(self):
         # Pixel 9: the answer for an access nobody ever changed
         self.assertTrue(hw.appop_allowed("No operations.\nDefault mode: allow", "RUN_ANY_IN_BACKGROUND"))

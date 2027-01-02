@@ -534,8 +534,13 @@ class Phone:
             "SIM:            %s" % {
                 "ready": "ready",
                 "none": "NONE: no alert SMS can be sent and the phone cannot be called (SYS-07)",
+                "locked": "LOCKED, it waits for its PIN: no network, no alert SMS (%s)" % self.prop("gsm.sim.state"),
                 "unknown": "unknown (%s)" % self.prop("gsm.sim.state"),
             }[parse_sim_state(self.prop("gsm.sim.state"))],
+            "SIM lock:       %s" % {
+                "on": "ON: after a restart the phone has no network until the PIN is entered",
+                "off": "off",
+            }.get(sim_lock(self), sim_lock(self)),
             "prompt:         %s" % self.prompt_state(),
             "alarm service:  %s" % self.alarm_service(),
         ] + self.phone_app_lines()
@@ -670,13 +675,46 @@ def require_monitoring(phone):
 
 
 def parse_sim_state(gsm_sim_state):
-    """'ready', 'none' or 'unknown' from the property gsm.sim.state (one entry per slot)."""
+    """'ready', 'locked', 'none' or 'unknown' from the property gsm.sim.state (one entry per slot).
+
+    'locked': a SIM is there but waits for its PIN or PUK, as after every restart when
+    the SIM lock is on. Until the PIN is entered the phone has no network.
+    """
     states = [s.strip().upper() for s in gsm_sim_state.split(",") if s.strip()]
     if any(s in ("LOADED", "READY") for s in states):
         return "ready"
+    if any(s in ("PIN_REQUIRED", "PUK_REQUIRED", "PERM_DISABLED", "NETWORK_LOCKED") for s in states):
+        return "locked"
     if states and all(s in ("ABSENT", "NOT_READY", "UNKNOWN", "CARD_IO_ERROR") for s in states):
         return "none"
     return "unknown"
+
+
+SIM_LOCK_LINES = r"mPin1State=PINSTATE_\w+|mIccLockEnabled=\w+"
+
+
+def parse_sim_lock(dumpsys_phone):
+    """Whether a SIM asks for its PIN after a restart: "on", "off", "blocked" or "unknown".
+
+    From "dumpsys phone", which says per SIM application "mPin1State=PINSTATE_..." and
+    "mIccLockEnabled=true". With the lock on, the phone has no network after a restart
+    until someone enters the PIN, so no alert SMS can go out in that time.
+    """
+    pins = re.findall(r"mPin1State=PINSTATE_(\w+)", dumpsys_phone)
+    enabled = re.findall(r"mIccLockEnabled=(\w+)", dumpsys_phone)
+    if any("BLOCKED" in pin for pin in pins):
+        return "blocked"
+    if "ENABLED_NOT_VERIFIED" in pins:
+        return "on, and the PIN has not been entered"
+    if "ENABLED_VERIFIED" in pins or "true" in enabled:
+        return "on"
+    if "DISABLED" in pins or "false" in enabled:
+        return "off"
+    return "unknown"
+
+
+def sim_lock(phone):
+    return parse_sim_lock(phone.shell("dumpsys", "phone"))
 
 
 def sim_state(phone):
@@ -1237,6 +1275,8 @@ def collect_raw(phone):
         "zen_mode": phone.shell("settings", "get", "global", "zen_mode").strip(),
         "airplane_mode_on": phone.shell("settings", "get", "global", "airplane_mode_on").strip(),
         "gsm.sim.state": phone.prop("gsm.sim.state"),
+        # the states alone: the lines around them hold the card's numbers
+        "dumpsys phone": "\n".join(re.findall(SIM_LOCK_LINES, phone.shell("dumpsys", "phone"))),
         "default dialer": dialer,
     }
     for op in APP_OPS:
@@ -1275,6 +1315,8 @@ def readings_from_raw(raw, package, uid):
         "media volume": volume(raw["volume media"]),
         "SMS permission": parse_permission(raw["dumpsys package"], "SEND_SMS"),
     }
+    if "dumpsys phone" in raw:        # fixtures taken before the script read the SIM lock have none
+        readings["SIM lock"] = parse_sim_lock(raw["dumpsys phone"])
     for op in APP_OPS:
         readings["app may " + op] = appop_allowed(raw["appops app " + op], op)
     if "appops dialer USE_FULL_SCREEN_INTENT" in raw:
@@ -1376,6 +1418,7 @@ def watch_reading(phone, uid, slow):
     if slow:
         # these cost more adb calls and change rarely
         reading["SIM"] = sim_state(phone)
+        reading["SIM lock"] = sim_lock(phone)
         due = next_check(phone)
         reading["next check"] = due.strftime("%H:%M") if due else (
             "scheduled" if monitoring_seems_on(phone) else "NONE scheduled: monitoring is off")
@@ -1492,6 +1535,10 @@ def cmd_watch(phone, args):
         problems.append("no check is scheduled: switch monitoring on in KeepAlive, or no pre-warning will come")
     if sim_state(phone) == "none":
         problems.append("no usable SIM: no alert SMS can go out and the phone cannot be called")
+    if sim_state(phone) == "locked":
+        problems.append("the SIM waits for its PIN: no network, so no alert SMS can go out")
+    if sim_lock(phone).startswith("on"):
+        print("Note: the SIM lock is on. After a restart the phone has no network until the PIN is entered.")
     print()
     if problems:
         print("Before you test:")
