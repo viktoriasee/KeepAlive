@@ -128,14 +128,13 @@ cases:
 
   - id: STP-04
     symptom: "With apps to monitor set, unlocking does not count"
-    level: [U, H]
+    level: [U]
     coverage: covered
     tests:
       - "AreYouThereUnlockTest > with apps to monitor an unlock does not answer it"
       - "AreYouThereUnlockTest > with apps to monitor an unlock does not answer it at once either"
-    note: "Use of a monitored app is counted when the waiting time runs out, not at once."
+    note: "Not tested on a phone. On a current Android, selected apps only serve a phone without a screen lock; use of the app is counted when the waiting time runs out."
     findings: findings.md#stp-04
-    hardware: "release-checklist.md, Stopping the alarm"
 
   - id: STP-05
     symptom: "With the full-screen prompt off, the pre-warning shows nothing on a locked phone, and its text promises a tap that does not confirm"
