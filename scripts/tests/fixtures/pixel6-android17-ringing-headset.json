@@ -42,6 +42,7 @@
     "app's alarm players": 0,
     "screen": "locked",
     "window in front": "org.fossify.phone/.activities.CallActivity",
+    "app behind it": "the same",
     "call": "ringing",
     "mobile network": "in service",
     "pre-warning": "none",

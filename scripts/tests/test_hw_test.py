@@ -117,6 +117,19 @@ class AnswersSeenOnPhones(unittest.TestCase):
         short = "mCallState=0\nmCallState=0\nmVoiceRegState=1\nmVoiceRegState=1\n" + "mVoiceRegState=0\n" * 9
         self.assertEqual(hw.parse_network(short), "no service")
 
+    def test_call_screen_behind_the_unlock_prompt(self):
+        # Pixel 6, a call during the pre-warning (CAL-02): the unlock prompt has the
+        # focus, the call screen of the phone app is open behind it
+        dump = ("  mCurrentFocus=Window{d6c89fc u0 DeviceEntryView}\n"
+                "  mFocusedApp=ActivityRecord{102959058 u0 org.fossify.phone/.activities.CallActivity t132}\n"
+                "    isKeyguardShowing=true")
+        self.assertEqual(hw.parse_front_window(dump), "DeviceEntryView")
+        self.assertEqual(hw.parse_app_behind(dump), "org.fossify.phone/.activities.CallActivity")
+        shown = ("  mCurrentFocus=Window{9e62cbe u0 org.fossify.phone/org.fossify.phone.activities.CallActivity}\n"
+                 "  mFocusedApp=ActivityRecord{11356889 u0 org.fossify.phone/.activities.CallActivity t130}")
+        self.assertEqual(hw.parse_app_behind(shown), "the same")
+        self.assertEqual(hw.parse_app_behind(""), "unknown")
+
     def test_app_op_never_set_with_a_default(self):
         # Pixel 9: the answer for an access nobody ever changed
         self.assertTrue(hw.appop_allowed("No operations.\nDefault mode: allow", "RUN_ANY_IN_BACKGROUND"))

@@ -186,6 +186,23 @@ def parse_front_window(dumpsys_window):
     return name
 
 
+def parse_app_behind(dumpsys_window):
+    """The app whose screen is open when a system window has the focus in its place.
+
+    From "mFocusedApp=ActivityRecord{1a2b u0 org.example/.CallActivity t12}". With a call
+    screen open and the unlock prompt in front of it, the window in front is the prompt
+    and this is the call screen. "the same" when the app's own window has the focus.
+    """
+    match = re.search(r"mFocusedApp=ActivityRecord\{\S+ \S+ (\S+)", dumpsys_window)
+    if not match:
+        return "none" if "mFocusedApp=null" in dumpsys_window else "unknown"
+    name = match.group(1).rstrip("}")
+    package, _, activity = name.partition("/")
+    if activity.startswith(package + "."):
+        name = package + "/" + activity[len(package):]
+    return "the same" if name == parse_front_window(dumpsys_window) else name
+
+
 def parse_lock_state(dumpsys_window):
     locked = re.search(
         r"mDreamingLockscreen=true|isKeyguardShowing=true|mShowingLockscreen=true|KeyguardShowing=true",
@@ -487,6 +504,7 @@ class Phone:
         ]
 
     def state_lines(self):
+        windows = self.shell("dumpsys", "window")
         registry = self.shell("dumpsys", "telephony.registry")
         audio = self.dumpsys_audio()
         version = re.search(r"versionName=\S+", self.shell("dumpsys", "package", self.package))
@@ -506,7 +524,8 @@ class Phone:
             "  steps per output, alarm stream: %s" % (parse_stream_levels(audio, "STREAM_ALARM") or "not listed"),
             "  steps per output, media stream: %s" % (parse_stream_levels(audio, "STREAM_MUSIC") or "not listed"),
             "screen:         %s" % self.lock_state(),
-            "window in front: %s" % parse_front_window(self.shell("dumpsys", "window")),
+            "window in front: %s" % parse_front_window(windows),
+            "  app behind it: %s" % parse_app_behind(windows),
             "call:           %s" % parse_call_state(registry),
             "mobile network: %s (per SIM slot: %s)" % (
                 parse_network(registry), ", ".join(current_service_states(registry)) or "not listed"),
@@ -1244,6 +1263,7 @@ def readings_from_raw(raw, package, uid):
         "app's alarm players": len(players),
         "screen": parse_lock_state(windows),
         "window in front": parse_front_window(windows),
+        "app behind it": parse_app_behind(windows),
         "call": parse_call_state(raw["dumpsys telephony.registry"]),
         "mobile network": parse_network(raw["dumpsys telephony.registry"]),
         "pre-warning": parse_prompt_state(raw["dumpsys notification"], package),
@@ -1339,6 +1359,7 @@ def watch_reading(phone, uid, slow):
         "media steps per output": parse_stream_levels(audio, "STREAM_MUSIC") or "not listed",
         "screen": parse_lock_state(windows),
         "window in front": parse_front_window(windows),
+        "app behind it": parse_app_behind(windows),
         "airplane mode": (
             "on" if phone.shell("settings", "get", "global", "airplane_mode_on").strip() == "1" else "off"),
         "pre-warning": phone.prompt_state(),
@@ -1571,7 +1592,7 @@ def cmd_watch(phone, args):
                     # what is on the screen when a pre-warning or a call comes, goes, or is
                     #  covered: the moments a person describes worst
                     busy = reading["pre-warning"] != PROMPT_NONE or reading["call"] != "no call"
-                    if key in ("pre-warning", "call") or (key == "window in front" and busy):
+                    if key in ("pre-warning", "call") or (key in ("window in front", "app behind it") and busy):
                         worth_a_picture = True
                 last[key] = value
             if worth_a_picture and not args.no_screens and time.monotonic() - last_picture > 3:

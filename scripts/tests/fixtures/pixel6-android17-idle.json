@@ -42,6 +42,7 @@
     "app's alarm players": 0,
     "screen": "locked",
     "window in front": "NotificationShade",
+    "app behind it": "io.keepalive.lite.android.debug/io.keepalive.android.MainActivity",
     "call": "no call",
     "mobile network": "in service",
     "pre-warning": "none",
