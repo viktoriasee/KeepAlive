@@ -94,14 +94,35 @@ def parse_audio_outputs(dumpsys_audio):
     return ", ".join(sorted(names)) or "not listed"
 
 
+def current_service_states(telephony_registry):
+    """The service state of each SIM slot as it is now, e.g. ["1(OUT_OF_SERVICE)", "0(IN_SERVICE)"].
+
+    The dump names "mVoiceRegState" once per slot, on a line that starts with
+    "mServiceState=", and then dozens of times more in its history of past changes.
+    Only the lines per slot count. Where those cannot be told apart (a fixture, or the
+    recorder's log, keep the states alone), the first one per "mCallState" is taken:
+    the dump prints one call state per slot and the slots come before the history.
+    """
+    per_slot = []
+    for line in telephony_registry.splitlines():
+        if line.strip().startswith("mServiceState="):
+            match = re.search(r"mVoiceRegState=(\d(?:\(\w*\))?)", line)
+            if match:
+                per_slot.append(match.group(1))
+    if per_slot:
+        return per_slot
+    found = re.findall(r"mVoiceRegState=(\d(?:\(\w*\))?)", telephony_registry)
+    slots = len(re.findall(r"mCallState=\d", telephony_registry))
+    return found[:slots] if slots else found
+
+
 def parse_network(telephony_registry):
     """Whether the phone has mobile service: "in service", "no service", "radio off" or "unknown".
 
     A phone with two SIM slots reports one state per slot, the empty slot as out of
     service. The phone has service when any slot has.
     """
-    found = re.findall(r"mVoiceRegState=(\d)", telephony_registry) or re.findall(
-        r"mServiceState=\{?\s*(\d)", telephony_registry)
+    found = [state[0] for state in current_service_states(telephony_registry)]
     states = {"0": "in service", "1": "no service", "2": "emergency calls only", "3": "radio off"}
     for state in ("0", "2", "1", "3"):        # the best any slot reports
         if state in found:
@@ -1161,7 +1182,7 @@ def collect_raw(phone):
     """The phone's answers, cut down to the lines the readers use."""
     package, uid, dialer = phone.package, phone.uid(), phone.default_dialer()
     registry = phone.shell("dumpsys", "telephony.registry")
-    service_states = re.findall(r"mVoiceRegState=\d(?:\(\w*\))?", registry)
+    service_states = ["mVoiceRegState=" + state for state in current_service_states(registry)]
     alarm_lines, keep = [], 0
     for line in phone.shell("dumpsys", "alarm").splitlines():
         if re.match(r"\s*\w+ #\d+: Alarm\{", line) and package in line:
@@ -1361,7 +1382,7 @@ def start_recorder(phone, uid):
 # written by hw_test.py; safe to delete
 while true; do
   echo "@@ $(date +%%s)"
-  dumpsys telephony.registry | grep -m 3 -E "mCallState=|mVoiceRegState=|mServiceState=" | cut -c1-240
+  dumpsys telephony.registry | grep -E "^ *(mCallState=|mServiceState=)" | grep -oE "mCallState=[0-9]|mVoiceRegState=[0-9]"
   dumpsys notification --noredact | grep -E "NotificationRecord.*pkg=%(pkg)s " | cut -c1-240
   echo "svc=$(dumpsys activity services %(pkg)s | grep -c %(service)s)"
   echo "air=$(settings get global airplane_mode_on)"

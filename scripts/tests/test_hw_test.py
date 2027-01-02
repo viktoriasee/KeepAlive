@@ -106,6 +106,17 @@ class AnswersSeenOnPhones(unittest.TestCase):
         self.assertEqual(hw.parse_call_state("mCallState=0\nmCallState=0"), "no call")
         self.assertEqual(hw.parse_sim_state("NOT_READY,LOADED"), "ready")
 
+    def test_history_of_service_states_does_not_count(self):
+        # the dump repeats past states after the two slots; an old "in service" must
+        # not hide that the phone has none now
+        slot = "    mCallState=0\n    mServiceState={mVoiceRegState=1(OUT_OF_SERVICE), mDataRegState=1(OUT_OF_SERVICE)}\n"
+        history = "      12:00:01.000 - notifyServiceState: state={mVoiceRegState=0(IN_SERVICE), mDataRegState=0}\n" * 5
+        self.assertEqual(hw.parse_network(slot + slot + history), "no service")
+        self.assertEqual(hw.current_service_states(slot + slot + history), ["1(OUT_OF_SERVICE)", "1(OUT_OF_SERVICE)"])
+        # the shortened form of fixtures and of the recorder: one call state per slot
+        short = "mCallState=0\nmCallState=0\nmVoiceRegState=1\nmVoiceRegState=1\n" + "mVoiceRegState=0\n" * 9
+        self.assertEqual(hw.parse_network(short), "no service")
+
     def test_app_op_never_set_with_a_default(self):
         # Pixel 9: the answer for an access nobody ever changed
         self.assertTrue(hw.appop_allowed("No operations.\nDefault mode: allow", "RUN_ANY_IN_BACKGROUND"))
