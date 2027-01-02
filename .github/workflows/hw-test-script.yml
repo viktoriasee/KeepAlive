@@ -19,11 +19,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # the oldest version the script is written for, and the newest
-        python: ['3.9', '3.x']
+        # the oldest version GitHub still offers for its runners, and the newest
+        python: ['3.10', '3.x']
     steps:
       - uses: actions/checkout@v6
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: ${{ matrix.python }}
       - name: Test the readers
