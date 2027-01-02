@@ -93,6 +93,33 @@ and unlocked. Proposed: say "Unlock to confirm" while the phone is locked. Both 
 because someone may switch the full-screen prompt off to keep calls answerable (see
 CAL-02). To be decided by the maintainer.
 
+## STP-06
+
+On the lock screen the pre-warning is grouped with a second notification that says
+"Unlock to view", and its text is cut off.
+
+Seen on 2 January 2027 on a phone set to German, with the full-screen prompt off and one
+other notification already present. The lock screen shows one entry for Keep Alive with
+three lines: the app name and age, "Unlock to view", and the start of the pre-warning
+("Sind Sie noch da? Tippen Sie hier, um zu best..."). A tap unfolds it into two folded
+notifications. The lower one is the pre-warning and can be unfolded without unlocking.
+The upper one can only be seen after unlocking, and the unlock ends the pre-warning, so
+it is never seen.
+
+From the source: while the app plays the alarm itself, AreYouThereAlarmService shows a
+notification of its own, as every foreground service must. It is built without
+setVisibility, so it is private, and Android hides its content on the lock screen. The
+pre-warning's notification is public. Android groups the two because they come from the
+same app. The pre-warning's short text and its long text are the same string, so the
+folded form shows a sentence cut off in the middle.
+
+Possible changes, for the maintainer to judge: use the pre-warning's notification as
+the service's notification, so that there is only one; or mark the service's
+notification public. Give the folded form a short text of its own and keep the long one
+for the unfolded form. A tap on the notification opens an activity, which Android only
+does after an unlock; a button with a broadcast and setAuthenticationRequired(false)
+(Android 12 and later) could confirm without unlocking.
+
 ## CAL-02
 
 With Fossify Phone the call stays behind the unlock prompt.

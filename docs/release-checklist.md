@@ -162,6 +162,7 @@ Try these while the alarm of a sound case is ringing.
 | SND-05 | Let another app notify: send yourself a message | The alarm keeps ringing |
 | STP-03 | No apps to monitor selected. Unlock the phone | The pre-warning and the sound end at once. No alert SMS follows after the waiting time |
 | STP-05 | "Show full-screen 'Are you there?' prompt" off. Let the pre-warning come on the locked phone, then tap its notification | The screen turns on and shows the notification. Its text says what confirms: a tap, and an unlock if the phone asks for one |
+| STP-06 | The same, with at least one other notification already on the lock screen | One entry for Keep Alive that says what it wants without unfolding it. Nothing in it says "Unlock to view" |
 
 ### Phone calls
 

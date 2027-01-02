@@ -146,6 +146,15 @@ cases:
     findings: findings.md#stp-05
     hardware: "release-checklist.md, Stopping the alarm"
 
+  - id: STP-06
+    symptom: "On the lock screen the pre-warning is grouped with a second notification that says 'Unlock to view', and its text is cut off"
+    level: [U, H]
+    coverage: none
+    tests: []
+    note: "The alarm service's own notification is not marked public. Not yet reported."
+    findings: findings.md#stp-06
+    hardware: "release-checklist.md, Stopping the alarm"
+
   - id: CAL-01
     symptom: "A call during the pre-warning cannot be answered and the prompt is lost"
     level: [I, H]
