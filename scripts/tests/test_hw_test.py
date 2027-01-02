@@ -11,6 +11,7 @@ that fails names the reader to fix.
 import importlib.util
 import json
 import unittest
+from datetime import datetime
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -79,6 +80,22 @@ class AnswersSeenOnPhones(unittest.TestCase):
         self.assertEqual(hw.parse_network("mVoiceRegState=1(OUT_OF_SERVICE)"), "no service")
         self.assertEqual(hw.parse_network("mVoiceRegState=3(POWER_OFF)"), "radio off")
         self.assertEqual(hw.parse_network("nothing"), "unknown")
+
+
+    def test_alarm_given_as_a_distance_from_now(self):
+        # Pixel 6, Android 17: the periodic check is an alarm on the time since boot
+        dump = ("    ELAPSED_WAKEUP #7: Alarm{62e5540 type 2 origWhen 33828038 whenElapsed 33828038 io.keepalive.lite.android.debug}\n"
+                "      type=ELAPSED_WAKEUP origWhen=+8m39s760ms window=+7m29s999ms repeatInterval=0 count=0 flags=0x20")
+        now = datetime(2027, 1, 2, 12, 0, 0)
+        self.assertEqual(hw.parse_pending_alarms(dump, "io.keepalive.lite.android.debug", now),
+                         [datetime(2027, 1, 2, 12, 8, 39)])
+        overdue = dump.replace("origWhen=+8m39s760ms", "origWhen=-5s12ms")
+        self.assertEqual(hw.parse_pending_alarms(overdue, "io.keepalive.lite.android.debug", now),
+                         [datetime(2027, 1, 2, 11, 59, 55)])
+        dated = ("    RTC_WAKEUP #1: Alarm{a1 type 0 origWhen 1 whenElapsed 2 io.keepalive.android}\n"
+                 "      type=RTC_WAKEUP origWhen=2026-12-31 18:40:00.000 window=0")
+        self.assertEqual(hw.parse_pending_alarms(dated, "io.keepalive.android", now),
+                         [datetime(2026, 12, 31, 18, 40)])
 
 
 class WhatTheReadersMustNeverDo(unittest.TestCase):

@@ -33,7 +33,7 @@ import shutil
 import subprocess
 import sys
 import time
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
 # the day this script last changed what it reads or how; it goes into every record
@@ -544,12 +544,17 @@ def cmd_battery(phone, args):
     print("battery setting: %s" % BATTERY_NOTES[battery_setting(phone)])
 
 
-def parse_pending_alarms(dumpsys_alarm, package):
+def parse_pending_alarms(dumpsys_alarm, package, now=None):
     """The times of the alarms the app has waiting, as (datetime or None) per alarm.
 
     Only entries of the form "Alarm{... package}" count: the same dump also names the
     package in its statistics, long after monitoring was switched off.
+
+    Android gives the time as a date ("origWhen=2026-12-31 18:40:00.000") for an alarm
+    on the wall clock, and as a distance from now ("origWhen=+8m39s760ms", or "-5s12ms"
+    when it is overdue) for one on the time since boot.
     """
+    now = now or datetime.now()
     lines = dumpsys_alarm.splitlines()
     alarms = []
     for index, line in enumerate(lines):
@@ -557,9 +562,15 @@ def parse_pending_alarms(dumpsys_alarm, package):
             continue
         when = None
         for follow in lines[index:index + 6]:
-            match = re.search(r"origWhen[= ](\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})", follow)
+            match = re.search(r"origWhen=(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})", follow)
             if match:
                 when = datetime.strptime(match.group(1), "%Y-%m-%d %H:%M:%S")
+                break
+            match = re.search(r"origWhen=([+-])((?:\d+[dhms])+)(?:\d+ms)?(?=\s|$)", follow)
+            if match:
+                units = {"d": 86400, "h": 3600, "m": 60, "s": 1}
+                seconds = sum(int(n) * units[u] for n, u in re.findall(r"(\d+)([dhms])", match.group(2)))
+                when = now + timedelta(seconds=seconds if match.group(1) == "+" else -seconds)
                 break
         alarms.append(when)
     return alarms
@@ -1148,7 +1159,7 @@ def collect_raw(phone):
     raw = {
         "dumpsys audio": keep_lines(
             phone.dumpsys_audio(),
-            r"^\s*- STREAM_|Current:|Devices:|mode \(internal\)|Ringer mode|u/pid: ?%s/" % uid),
+            r"^\s*- STREAM_|^\s*Current:|^\s*Devices:|mode \(internal\)|Ringer mode|u/pid: ?%s/" % uid),
         "dumpsys telephony.registry": "\n".join(
             [line.strip() for line in registry.splitlines() if "mCallState=" in line][:1]
             + ([service_state.group(0)] if service_state else [])),

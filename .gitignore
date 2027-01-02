@@ -25,3 +25,6 @@ hw-results/
 # Python bytecode
 __pycache__/
 *.pyc
+
+# the fixtures of the hardware test script are meant to be committed
+!scripts/tests/fixtures/*.json
