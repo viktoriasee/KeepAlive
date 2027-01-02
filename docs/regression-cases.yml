@@ -145,7 +145,11 @@ cases:
     level: [I, H]
     coverage: none
     tests: []
-    note: Candidate for an instrumented test, as SND-05, with the shade opened by UI Automator.
+    note: >
+      Corrected by the maintainer on 2 Jan 2027: tapping the pre-warning's notification
+      counts as the answer and ends the alarm (after unlocking, if the phone is
+      locked). Only pulling the shade down must leave it ringing. Candidate for an
+      instrumented test with the shade opened by UI Automator.
     hardware: release-checklist.md, Stopping the alarm
 
   - id: STP-03
@@ -165,6 +169,10 @@ cases:
     tests:
       - AreYouThereUnlockTest > with apps to monitor an unlock does not answer it
       - AreYouThereUnlockTest > with apps to monitor an unlock does not answer it at once either
+    note: >
+      Corrected by the maintainer on 2 Jan 2027: opening the monitored app does not end
+      the pre-warning right away. It is counted when the waiting time runs out: the
+      pre-warning then goes away and no alert is sent.
     hardware: release-checklist.md, Stopping the alarm
 
   - id: STP-05
