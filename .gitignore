@@ -21,3 +21,7 @@ app/fDroid/
 app/googlePlay/
 # output of scripts/hw_test.py
 hw-results/
+
+# Python bytecode
+__pycache__/
+*.pyc
