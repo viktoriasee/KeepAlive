@@ -98,6 +98,42 @@ class AnswersSeenOnPhones(unittest.TestCase):
                          [datetime(2026, 12, 31, 18, 40)])
 
 
+    def test_two_sim_slots(self):
+        # Pixel 9 with one SIM: the empty slot reports out of service
+        self.assertEqual(hw.parse_network("mVoiceRegState=1(OUT_OF_SERVICE)\nmVoiceRegState=0(IN_SERVICE)"), "in service")
+        self.assertEqual(hw.parse_network("mVoiceRegState=1(OUT_OF_SERVICE)\nmVoiceRegState=1(OUT_OF_SERVICE)"), "no service")
+        self.assertEqual(hw.parse_call_state("mCallState=0\nmCallState=1"), "ringing")
+        self.assertEqual(hw.parse_call_state("mCallState=0\nmCallState=0"), "no call")
+        self.assertEqual(hw.parse_sim_state("NOT_READY,LOADED"), "ready")
+
+    def test_app_op_never_set_with_a_default(self):
+        # Pixel 9: the answer for an access nobody ever changed
+        self.assertTrue(hw.appop_allowed("No operations.\nDefault mode: allow", "RUN_ANY_IN_BACKGROUND"))
+        self.assertFalse(hw.appop_allowed("No operations.", "GET_USAGE_STATS"))
+
+    def test_alarm_list_during_a_pre_warning(self):
+        # Pixel 6: two alarms, and a line that names the first of them again
+        dump = ("    RTC_WAKEUP #3: Alarm{c1e0031 type 0 origWhen 1798897145900 whenElapsed 33979961 io.keepalive.lite.android.debug}\n"
+                "      type=RTC_WAKEUP origWhen=2027-01-02 14:39:05.900 window=0 exactAllowReason=permission repeatInterval=0 count=0 flags=0x3\n"
+                "    RTC_WAKEUP #6: Alarm{a79f333 type 0 origWhen 1798897675733 whenElapsed 34509793 io.keepalive.lite.android.debug}\n"
+                "      type=RTC_WAKEUP origWhen=2027-01-02 14:47:55.733 window=0 exactAllowReason=permission repeatInterval=0 count=0 flags=0x3\n"
+                "  Next wake from idle: Alarm{c1e0031 type 0 origWhen 1798897145900 whenElapsed 33979961 io.keepalive.lite.android.debug}\n"
+                "    type=RTC_WAKEUP origWhen=2027-01-02 14:39:05.900 window=0 exactAllowReason=permission repeatInterval=0 count=0 flags=0x3")
+        self.assertEqual(hw.parse_pending_alarms(dump, "io.keepalive.lite.android.debug"),
+                         [datetime(2027, 1, 2, 14, 39, 5), datetime(2027, 1, 2, 14, 47, 55)])
+
+    def test_the_two_notifications_of_a_pre_warning(self):
+        # Pixel 6: Android's own group summary, the alarm service's, and the pre-warning
+        dump = ("    NotificationRecord(0x0c05bfdb: pkg=io.keepalive.lite.android.debug user=UserHandle{0} id=0 tag=0|io.keepalive.lite.android.debug|g:Aggregate_AlertingSection importance=4 key=0|x\n"
+                "    NotificationRecord(0x0a1fb0d5: pkg=io.keepalive.lite.android.debug user=UserHandle{0} id=9 tag=null importance=4 key=0|io.keepalive.lite.android.debug|9|null|10026: Notification(channel=AlertServiceNotificationChanne\n"
+                "    NotificationRecord(0x088babf3: pkg=io.keepalive.lite.android.debug user=UserHandle{0} id=1 tag=null importance=4 key=0|io.keepalive.lite.android.debug|1|null|10026: Notification(channel=AlertNotificationSilentChannel")
+        self.assertEqual(hw.parse_prompt_state(dump, "io.keepalive.lite.android.debug"), hw.PROMPT_APP_SOUND)
+        player = ("  AudioPlaybackConfiguration piid:151 deviceIds:[4] type:android.media.MediaPlayer u/pid:10026/3095 "
+                  "state:started attr:AudioAttributes: usage=USAGE_ALARM content=CONTENT_TYPE_SONIFICATION flags=0x800(FLAG_MUTE_HAPTIC)")
+        self.assertEqual(len(hw.parse_alarm_players(player, "10026")), 1)
+        self.assertEqual(hw.parse_alarm_players(player, "10027"), [])
+
+
 class WhatTheReadersMustNeverDo(unittest.TestCase):
     """A reader that cannot read says so. It never makes up a value."""
 

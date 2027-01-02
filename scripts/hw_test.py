@@ -95,11 +95,18 @@ def parse_audio_outputs(dumpsys_audio):
 
 
 def parse_network(telephony_registry):
-    """Whether the phone has mobile service: "in service", "no service", "radio off" or "unknown"."""
-    match = re.search(r"mVoiceRegState=(\d)", telephony_registry) or re.search(
+    """Whether the phone has mobile service: "in service", "no service", "radio off" or "unknown".
+
+    A phone with two SIM slots reports one state per slot, the empty slot as out of
+    service. The phone has service when any slot has.
+    """
+    found = re.findall(r"mVoiceRegState=(\d)", telephony_registry) or re.findall(
         r"mServiceState=\{?\s*(\d)", telephony_registry)
     states = {"0": "in service", "1": "no service", "2": "emergency calls only", "3": "radio off"}
-    return states.get(match.group(1), "unknown") if match else "unknown"
+    for state in ("0", "2", "1", "3"):        # the best any slot reports
+        if state in found:
+            return states[state]
+    return "unknown"
 
 
 def parse_adb_version(adb_version):
@@ -167,9 +174,12 @@ def parse_lock_state(dumpsys_window):
 
 
 def parse_call_state(telephony_registry):
-    match = re.search(r"mCallState=(\d)", telephony_registry)
-    states = {"0": "no call", "1": "ringing", "2": "in a call"}
-    return states.get(match.group(1), "unknown") if match else "unknown"
+    """"no call", "ringing" or "in a call". With two SIM slots, a call on either counts."""
+    found = re.findall(r"mCallState=(\d)", telephony_registry)
+    for state, name in (("2", "in a call"), ("1", "ringing"), ("0", "no call")):
+        if state in found:
+            return name
+    return "unknown"
 
 
 def parse_prompt_state(dumpsys_notification, package):
@@ -210,6 +220,10 @@ def appop_allowed(appops_get, op):
     none refuses it.
     """
     modes = re.findall(r"%s: (\w+)" % re.escape(op), appops_get)
+    if not modes:
+        # "No operations." and then "Default mode: allow": nothing was ever set for the
+        #  app, and Android's default for this access is to allow it
+        return bool(re.search(r"Default mode: allow", appops_get))
     return "allow" in modes and not any(mode in ("ignore", "deny", "errored") for mode in modes)
 
 
@@ -558,8 +572,8 @@ def parse_pending_alarms(dumpsys_alarm, package, now=None):
     lines = dumpsys_alarm.splitlines()
     alarms = []
     for index, line in enumerate(lines):
-        if "Alarm{" not in line or package not in line:
-            continue
+        if not re.match(r"\s*\w+ #\d+: Alarm\{", line) or package not in line:
+            continue        # also skips "Next wake from idle: Alarm{...}", which repeats an entry
         when = None
         for follow in lines[index:index + 6]:
             match = re.search(r"origWhen=(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})", follow)
@@ -1147,10 +1161,10 @@ def collect_raw(phone):
     """The phone's answers, cut down to the lines the readers use."""
     package, uid, dialer = phone.package, phone.uid(), phone.default_dialer()
     registry = phone.shell("dumpsys", "telephony.registry")
-    service_state = re.search(r"mVoiceRegState=\d\(?\w*\)?", registry)
+    service_states = re.findall(r"mVoiceRegState=\d(?:\(\w*\))?", registry)
     alarm_lines, keep = [], 0
     for line in phone.shell("dumpsys", "alarm").splitlines():
-        if "Alarm{" in line and package in line:
+        if re.match(r"\s*\w+ #\d+: Alarm\{", line) and package in line:
             keep = 6
         if keep:
             if "Alarm{" in line or "origWhen" in line:
@@ -1161,8 +1175,7 @@ def collect_raw(phone):
             phone.dumpsys_audio(),
             r"^\s*- STREAM_|^\s*Current:|^\s*Devices:|mode \(internal\)|Ringer mode|u/pid: ?%s/" % uid),
         "dumpsys telephony.registry": "\n".join(
-            [line.strip() for line in registry.splitlines() if "mCallState=" in line][:1]
-            + ([service_state.group(0)] if service_state else [])),
+            re.findall(r"mCallState=\d", registry) + service_states),
         "dumpsys window": keep_lines(
             phone.shell("dumpsys", "window"),
             r"mCurrentFocus=|mFocusedApp=|mDreamingLockscreen=|isKeyguardShowing=|mShowingLockscreen=|KeyguardShowing="),
@@ -1249,7 +1262,8 @@ def cmd_fixture(phone, args):
         re.sub(r"[^A-Za-z0-9]+", "-", args.label).strip("-").lower())
     FIXTURE_DIR.mkdir(parents=True, exist_ok=True)
     path = FIXTURE_DIR / name
-    path.write_text(json.dumps(fixture, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    with open(path, "w", encoding="utf-8", newline="\n") as handle:
+        handle.write(json.dumps(fixture, indent=2, ensure_ascii=False) + "\n")
     print("This is what the script reads from the phone right now:\n")
     for key, value in fixture["expected"].items():
         flag = "   <-- the script cannot read this" if value in ("unknown", "", "not listed", None) else ""
