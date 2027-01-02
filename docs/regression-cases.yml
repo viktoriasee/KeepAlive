@@ -141,7 +141,7 @@ cases:
     level: [U, H]
     coverage: none
     tests: []
-    note: "Planned by the maintainer: the screen turns on, and the text mentions unlocking."
+    note: "Open: with the full-screen prompt off the screen stays dark, and the text does not mention unlocking."
     findings: findings.md#stp-05
     hardware: "release-checklist.md, Stopping the alarm"
 

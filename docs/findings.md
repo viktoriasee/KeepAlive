@@ -66,7 +66,7 @@ stock Pixel OS.
 
 Pulling down the quick settings stops the sound.
 
-According to the maintainer (2 January 2027): tapping the pre-warning's notification
+Tapping the pre-warning's notification
 counts as the answer and ends the alarm (after unlocking, if the phone is locked). Only
 pulling the shade down must leave it ringing. Candidate for an instrumented test with
 the shade opened by UI Automator.
@@ -75,9 +75,13 @@ the shade opened by UI Automator.
 
 With apps to monitor set, unlocking does not count.
 
-According to the maintainer (2 January 2027): opening the monitored app does not end the
+Opening the monitored app does not end the
 pre-warning right away. It is counted when the waiting time runs out: the pre-warning
 then goes away and no alert is sent.
+
+
+Not tested on a phone. On a current Android the setting only serves a phone without a
+screen lock. Whether to keep it was asked in keepalivedev/KeepAlive#263.
 
 ## STP-05
 
@@ -120,6 +124,9 @@ for the unfolded form. A tap on the notification opens an activity, which Androi
 does after an unlock; a button with a broadcast and setAuthenticationRequired(false)
 (Android 12 and later) could confirm without unlocking.
 
+
+Reported as keepalivedev/KeepAlive#262.
+
 ## CAL-02
 
 With Fossify Phone the call stays behind the unlock prompt.
@@ -131,8 +138,14 @@ going back twice, during KeepAlive's pre-warning and while a clock app's alarm r
 With GrapheneOS's own phone app 23.0 the call shows normally in both. The phone app's
 full-screen notification makes no difference, allowed or refused. Linphone, Signal and
 Threema also show their call screen during the pre-warning; WhatsApp does not. To be
-reported to the phone app's project; whether KeepAlive should work around it is for the
-maintainer to decide.
+Reported as FossifyOrg/Phone#974.
+
+What Android reports, Pixel 6, 2 January 2027 (fixtures pixel6-android17-prewarning-ringing
+and -ringing-headset): with a call during the pre-warning the focus is on the unlock
+prompt (DeviceEntryView) and Fossify's CallActivity is open behind it; with a call and no
+pre-warning CallActivity itself has the focus. While the phone rings KeepAlive takes its
+notification and its prompt away and stops the alarm sound; after the call the
+pre-warning comes back. Heard and seen by the tester as well.
 
 ## CAL-05
 
@@ -197,3 +210,8 @@ SMS from an earlier alert, by then 52 minutes old; neither the test SMS nor the 
 alert renewed it. Proposed: keep sending regardless, warn on the main screen and by
 notification while the SIM is not ready, and notify again for every alert that could not
 be sent. To be decided by the maintainer.
+
+
+Reported as keepalivedev/KeepAlive#260. Answered by keepalivedev/KeepAlive#264: a warning
+on the main screen and a notification while no SIM can send SMS, and every alert that
+fails is shown again. To be tested on a phone once a build is available.
