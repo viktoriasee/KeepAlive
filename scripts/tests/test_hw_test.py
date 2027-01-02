@@ -131,7 +131,12 @@ class AnswersSeenOnPhones(unittest.TestCase):
         self.assertEqual(hw.parse_app_behind(""), "unknown")
 
     def test_sim_lock(self):
-        # the form of Android's UiccCardApplication dump; not yet seen from a real phone
+        # Pixel 6, SIM lock on and the PIN entered: the states as the phone gave them,
+        # with the history entries ("pin1=") that must not count
+        real = ("mIccLockEnabled=true\nmPin1Replaced=false\nmPin1State=PINSTATE_ENABLED_VERIFIED\n"
+                "mPin2State=PINSTATE_ENABLED_NOT_VERIFIED\nmUniversalPinState=PINSTATE_ENABLED_VERIFIED\n"
+                "pin1=PINSTATE_ENABLED_NOT_VERIFIED\npin1=PINSTATE_ENABLED_VERIFIED\npin2=PINSTATE_ENABLED_NOT_VERIFIED")
+        self.assertEqual(hw.parse_sim_lock(real), "on")
         self.assertEqual(hw.parse_sim_lock("mPin1State=PINSTATE_ENABLED_VERIFIED\nmIccLockEnabled=true"), "on")
         self.assertEqual(hw.parse_sim_lock("mPin1State=PINSTATE_ENABLED_NOT_VERIFIED"), "on, and the PIN has not been entered")
         self.assertEqual(hw.parse_sim_lock("mPin1State=PINSTATE_DISABLED\nmIccLockEnabled=false"), "off")

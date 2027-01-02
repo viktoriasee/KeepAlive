@@ -691,14 +691,17 @@ def parse_sim_state(gsm_sim_state):
     return "unknown"
 
 
+SIM_LOCK_DUMP = ("dumpsys", "activity", "service", "TelephonyDebugService")
 SIM_LOCK_LINES = r"mPin1State=PINSTATE_\w+|mIccLockEnabled=\w+"
 
 
 def parse_sim_lock(dumpsys_phone):
     """Whether a SIM asks for its PIN after a restart: "on", "off", "blocked" or "unknown".
 
-    From "dumpsys phone", which says per SIM application "mPin1State=PINSTATE_..." and
-    "mIccLockEnabled=true". With the lock on, the phone has no network after a restart
+    From the dump of the telephony service (not "dumpsys phone", which leaves the card
+    out), which says per SIM application "mPin1State=PINSTATE_..." and
+    "mIccLockEnabled=true". The same dump repeats older states as "pin1=..." in its
+    history; those do not count. With the lock on, the phone has no network after a restart
     until someone enters the PIN, so no alert SMS can go out in that time.
     """
     pins = re.findall(r"mPin1State=PINSTATE_(\w+)", dumpsys_phone)
@@ -749,7 +752,7 @@ def first_unlock(phone):
 
 
 def sim_lock(phone):
-    return parse_sim_lock(phone.shell("dumpsys", "phone"))
+    return parse_sim_lock(phone.shell(*SIM_LOCK_DUMP))
 
 
 def sim_state(phone):
@@ -1311,7 +1314,7 @@ def collect_raw(phone):
         "airplane_mode_on": phone.shell("settings", "get", "global", "airplane_mode_on").strip(),
         "gsm.sim.state": phone.prop("gsm.sim.state"),
         # the states alone: the lines around them hold the card's numbers
-        "dumpsys phone": "\n".join(re.findall(SIM_LOCK_LINES, phone.shell("dumpsys", "phone"))),
+        "telephony service, SIM lock": "\n".join(re.findall(SIM_LOCK_LINES, phone.shell(*SIM_LOCK_DUMP))),
         # the state alone: the lines around it hold the names of the phone's users
         "user state": parse_user_state(phone.shell("dumpsys", "user")),
         "ce_available": phone.prop("sys.user.0.ce_available"),
@@ -1353,8 +1356,8 @@ def readings_from_raw(raw, package, uid):
         "media volume": volume(raw["volume media"]),
         "SMS permission": parse_permission(raw["dumpsys package"], "SEND_SMS"),
     }
-    if "dumpsys phone" in raw:        # fixtures taken before the script read the SIM lock have none
-        readings["SIM lock"] = parse_sim_lock(raw["dumpsys phone"])
+    if "telephony service, SIM lock" in raw:      # fixtures taken before the script read it have none
+        readings["SIM lock"] = parse_sim_lock(raw["telephony service, SIM lock"])
     if "user state" in raw:
         readings["first unlock"] = parse_first_unlock(raw["user state"], raw.get("ce_available", ""))
     for op in APP_OPS:
