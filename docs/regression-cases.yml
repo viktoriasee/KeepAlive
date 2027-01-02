@@ -1,7 +1,6 @@
-# A work log: every problem found while testing KeepAlive 1.5.x on real phones, the
-# tests that exist for it, and what the hardware runs showed. It is not kept in step
-# with the app: read the dates in the notes. The checklist in release-checklist.md is
-# what to test from.
+# The problems found while testing KeepAlive 1.5.x on real phones, and the tests that
+# exist for each. What the runs showed is in findings.md; what to test is in
+# release-checklist.md.
 #
 # level:    U = JVM unit test (Robolectric), I = instrumented test on an emulator in CI,
 #           H = hardware test on a real phone
@@ -12,488 +11,403 @@
 #           n/a      - context, tooling or discarded
 #
 # The tests were matched by their names and class comments at e806449 (1.5.3 plus
-# #259). They were not run for this mapping.
+# #259). They were not run for this list.
 
 cases:
   - id: SND-01
-    symptom: The pre-warning is a single sound that is easily missed
+    symptom: "The pre-warning is a single sound that is easily missed"
     level: [U, H]
     coverage: partial
     tests:
-      - AreYouThereRepostTest > the repost keeps the sound repeating and the prompt ongoing
-      - AreYouThereAlarmTest > the service plays the sound until it is stopped
-    hardware: release-checklist.md, Sound
+      - "AreYouThereRepostTest > the repost keeps the sound repeating and the prompt ongoing"
+      - "AreYouThereAlarmTest > the service plays the sound until it is stopped"
+    hardware: "release-checklist.md, Sound"
 
   - id: SND-02
-    symptom: No sound and no vibration in silent mode
+    symptom: "No sound and no vibration in silent mode"
     level: [U, H]
     coverage: partial
     tests:
-      - AreYouThereAlarmTest > it rings in silent mode
-      - AreYouThereAlarmTest > with the setting off silent mode is left to the notification
-      - SettingsActivityTest > the alarm sounds in silent mode by default
-    hardware: release-checklist.md, Sound
+      - "AreYouThereAlarmTest > it rings in silent mode"
+      - "AreYouThereAlarmTest > with the setting off silent mode is left to the notification"
+      - "SettingsActivityTest > the alarm sounds in silent mode by default"
+    hardware: "release-checklist.md, Sound"
 
   - id: SND-03
-    symptom: With a headset the phone only vibrated or the headset stayed silent
+    symptom: "With a headset the phone only vibrated or the headset stayed silent"
     level: [H]
     coverage: hardware
     tests: []
-    note: >
-      Test build of 30 Dec 2026 on a Pixel 6 (GrapheneOS, Android 17) with a Bluetooth
-      headset: the speaker rings too, the sound is continuous, and Android lists one
-      alarm player for the app. The speaker follows the alarm volume alone. The headset
-      depends on both volumes: at alarm 7 of 7 it is at medium loudness even at media 3
-      of 25, at alarm 1 it stays quiet even at media 25, and with both low it is not
-      audible. A clock alarm (com.android.deskclock 17) behaves the same, twice over
-      nine settings, so this is how Android plays an alarm, not something KeepAlive
-      does. Android's own figures for those runs: the alarm stream's step for the
-      speaker followed the alarm volume set by the script (1, 4, 7), its step for the
-      headset stayed at 6 throughout, and the media stream's step for the headset
-      followed the media volume. The alarm slider in the phone's settings does the
-      same: with the headset connected, moving it from 6 to 3 changed the speaker's
-      alarm step and left the headset's at 6. On the locked phone only
-      the media volume (shown with a Bluetooth sign) can be changed by hand.
-    hardware: release-checklist.md, Sound
+    note: "Speaker and headset both play. The headset's loudness depends on the alarm and the media volume."
+    findings: findings.md#snd-03
+    hardware: "release-checklist.md, Sound"
 
   - id: SND-04
-    symptom: With a headset the alarm plays on the speaker only and restarts irregularly
+    symptom: "With a headset the alarm plays on the speaker only and restarts irregularly"
     level: [I, H]
     coverage: none
     tests: []
-    note: >
-      No test names the speaker or the second player. main at e806449 still starts
-      a second player on the speaker (AlarmSound.alsoOnSpeaker); the fix of the test
-      build of 30 Dec 2026 is not in this tree. An emulator has no second output, so
-      a test in CI needs the choice of players to be a function that a unit test can
-      call. Until then scripts/hw_test.py record counts the players on a phone.
-    hardware: release-checklist.md, Sound
+    note: "No test in CI. It needs the choice of players to be a function that a unit test can call."
+    findings: findings.md#snd-04
+    hardware: "release-checklist.md, Sound"
 
   - id: SND-05
-    symptom: A notification from another app ends the repeating sound
+    symptom: "A notification from another app ends the repeating sound"
     level: [I, H]
     coverage: none
     tests: []
-    note: >
-      Follows from playing on the alarm stream from a service, which no test asserts
-      against real Android. Candidate for an instrumented test: start the alarm, post
-      a notification, assert AreYouThereAlarm.isPlaying.
-    hardware: release-checklist.md, Stopping the alarm
+    note: "No test against real Android. Candidate for an instrumented test."
+    findings: findings.md#snd-05
+    hardware: "release-checklist.md, Stopping the alarm"
 
   - id: SND-06
-    symptom: Fallback to the notification sound when alarms are muted or not permitted
+    symptom: "Fallback to the notification sound when alarms are muted or not permitted"
     level: [U, H]
     coverage: partial
     tests:
-      - AreYouThereAlarmTest > not with alarms turned all the way down
-      - AreYouThereAlarmTest > without the alarm the notification makes the sound as before
-      - AreYouThereAlarmTest > a refused start leaves the sound to the notification and tries again in seconds
-      - AreYouThereAlarmTest > an alarm that never comes up hands the sound back to the notification
-    note: Whether the user is warned about a silent fallback is undecided.
-    hardware: release-checklist.md, Sound
+      - "AreYouThereAlarmTest > not with alarms turned all the way down"
+      - "AreYouThereAlarmTest > without the alarm the notification makes the sound as before"
+      - "AreYouThereAlarmTest > a refused start leaves the sound to the notification and tries again in seconds"
+      - "AreYouThereAlarmTest > an alarm that never comes up hands the sound back to the notification"
+    note: "Whether the user is warned about a silent fallback is undecided."
+    hardware: "release-checklist.md, Sound"
 
   - id: SND-07
-    symptom: Do Not Disturb, unknown whether the alarm gets through
+    symptom: "Do Not Disturb, unknown whether the alarm gets through"
     level: [U, H]
     coverage: none
     tests: []
-    note: The code does not read the Do Not Disturb state. Behaviour to be decided.
-    hardware: release-checklist.md, Tier 3
+    note: "The code does not read the Do Not Disturb state. Behaviour to be decided."
+    hardware: "release-checklist.md, Tier 3"
 
   - id: SND-08
-    symptom: The notification sound comes first and the alarm takes over seconds later
+    symptom: "The notification sound comes first and the alarm takes over seconds later"
     level: [H]
     coverage: partial
     tests:
-      - AreYouThereAlarmTest > with the app's alarm the notification makes no sound of its own
-      - AreYouThereAlarmTest > the timer starts the alarm that was refused and swaps the notification
-    hardware: release-checklist.md, Tier 3
+      - "AreYouThereAlarmTest > with the app's alarm the notification makes no sound of its own"
+      - "AreYouThereAlarmTest > the timer starts the alarm that was refused and swaps the notification"
+    hardware: "release-checklist.md, Tier 3"
 
   - id: SND-09
-    symptom: Hearing aids, unknown whether the pre-warning reaches them
+    symptom: "Hearing aids, unknown whether the pre-warning reaches them"
     level: [H]
     coverage: none
-    tests: []
     status: planned
-    note: >
-      Planned, no device yet. A used hearing aid is enough, also one with a broken
-      microphone: streaming needs only its receiver and the radio. What to look for,
-      to be confirmed with the audiologist: (1) an ASHA device (Android's protocol
-      over Bluetooth Low Energy; for example older ReSound, Oticon, Starkey or Widex
-      models), which Android lists as a hearing aid and which has not been tested at
-      all; AlarmSound names this device type. (2) A device that uses classic
-      Bluetooth (Phonak, Unitron) connects like the headset already tested in SND-03
-      and adds little. (3) Bluetooth LE Audio devices are the newest and probably
-      need the Pixel 9. To test: pair under Settings > Accessibility > Hearing
-      devices, check with `state` that the alarm stream lists the hearing aid, then
-      run SND-VOLUMES-CLOCK and SND-VOLUMES. Android's audio routing for hearing
-      devices (ringtones and alarms, media, calls, system sounds, each to the hearing
-      device or the phone speaker) is a test factor of its own. Not known: whether
-      ASHA works on GrapheneOS as on stock Pixel OS.
-    hardware: release-checklist.md, Occasionally
+    tests: []
+    note: "Planned, no device yet."
+    findings: findings.md#snd-09
+    hardware: "release-checklist.md, Occasionally"
 
   - id: STP-01
-    symptom: A volume key silences the sound while the prompt and countdown stay
+    symptom: "A volume key silences the sound while the prompt and countdown stay"
     level: [I, H]
     coverage: none
     tests: []
-    note: Candidate for an instrumented test, as SND-05, with a volume key event.
-    hardware: release-checklist.md, Stopping the alarm
+    note: "Candidate for an instrumented test, as SND-05, with a volume key event."
+    hardware: "release-checklist.md, Stopping the alarm"
 
   - id: STP-02
-    symptom: Pulling down the quick settings stops the sound
+    symptom: "Pulling down the quick settings stops the sound"
     level: [I, H]
     coverage: none
     tests: []
-    note: >
-      Corrected by the maintainer on 2 Jan 2027: tapping the pre-warning's notification
-      counts as the answer and ends the alarm (after unlocking, if the phone is
-      locked). Only pulling the shade down must leave it ringing. Candidate for an
-      instrumented test with the shade opened by UI Automator.
-    hardware: release-checklist.md, Stopping the alarm
+    note: "Tapping the notification is the answer and ends the alarm. Only the shade must leave it ringing."
+    findings: findings.md#stp-02
+    hardware: "release-checklist.md, Stopping the alarm"
 
   - id: STP-03
-    symptom: Unlocking only counted as an answer when the waiting time expired
+    symptom: "Unlocking only counted as an answer when the waiting time expired"
     level: [U, H]
     coverage: covered
     tests:
-      - AreYouThereUnlockTest > an unlock answers the prompt at once, without waiting for the timer
-      - AreYouThereUnlockTest > an unlock after the prompt went up answers it
-      - AreYouThereUnlockTest > the screen coming on without an unlock does not answer it
-    hardware: release-checklist.md, Stopping the alarm
+      - "AreYouThereUnlockTest > an unlock answers the prompt at once, without waiting for the timer"
+      - "AreYouThereUnlockTest > an unlock after the prompt went up answers it"
+      - "AreYouThereUnlockTest > the screen coming on without an unlock does not answer it"
+    hardware: "release-checklist.md, Stopping the alarm"
 
   - id: STP-04
-    symptom: With apps to monitor set, unlocking does not count
+    symptom: "With apps to monitor set, unlocking does not count"
     level: [U, H]
     coverage: covered
     tests:
-      - AreYouThereUnlockTest > with apps to monitor an unlock does not answer it
-      - AreYouThereUnlockTest > with apps to monitor an unlock does not answer it at once either
-    note: >
-      Corrected by the maintainer on 2 Jan 2027: opening the monitored app does not end
-      the pre-warning right away. It is counted when the waiting time runs out: the
-      pre-warning then goes away and no alert is sent.
-    hardware: release-checklist.md, Stopping the alarm
+      - "AreYouThereUnlockTest > with apps to monitor an unlock does not answer it"
+      - "AreYouThereUnlockTest > with apps to monitor an unlock does not answer it at once either"
+    note: "Use of a monitored app is counted when the waiting time runs out, not at once."
+    findings: findings.md#stp-04
+    hardware: "release-checklist.md, Stopping the alarm"
 
   - id: STP-05
-    symptom: With the full-screen prompt off, the pre-warning shows nothing on a locked phone, and its text promises a tap that does not confirm
+    symptom: "With the full-screen prompt off, the pre-warning shows nothing on a locked phone, and its text promises a tap that does not confirm"
     level: [U, H]
     coverage: none
     tests: []
-    note: >
-      Seen on a Pixel 9 with "Show full-screen 'Are you there?' prompt" switched off.
-      Two things. (1) When the pre-warning comes the screen stays dark: only the alarm
-      sounds, and the notification is not seen until the screen is woken by hand.
-      Something rings and the phone shows nothing. Proposed: the notification should
-      come up on the lock screen. (2) The notification says "Tap here to confirm you're
-      OK", but on the locked phone a tap asks to unlock, and the unlock is what ends
-      the pre-warning. The text is the same locked and unlocked. Proposed: say "Unlock
-      to confirm" while the phone is locked. Both matter because someone may switch
-      the full-screen prompt off to keep calls answerable (see CAL-02). To be decided
-      by the maintainer.
-    hardware: release-checklist.md, Stopping the alarm
+    note: "Planned by the maintainer: the screen turns on, and the text mentions unlocking."
+    findings: findings.md#stp-05
+    hardware: "release-checklist.md, Stopping the alarm"
 
   - id: CAL-01
-    symptom: A call during the pre-warning cannot be answered and the prompt is lost
+    symptom: "A call during the pre-warning cannot be answered and the prompt is lost"
     level: [I, H]
     coverage: partial
     tests:
-      - AreYouThereCallPauseTest > a call in progress takes the whole prompt down
-      - AreYouThereCallPauseTest > the prompt comes back after the call
-      - AreYouThereCallPauseTest > a ringing call is given a moment before the prompt steps aside
-    note: Unit tests with a faked call state. No instrumented test places a call.
-    hardware: release-checklist.md, Phone calls
+      - "AreYouThereCallPauseTest > a call in progress takes the whole prompt down"
+      - "AreYouThereCallPauseTest > the prompt comes back after the call"
+      - "AreYouThereCallPauseTest > a ringing call is given a moment before the prompt steps aside"
+    note: "Unit tests with a faked call state. No instrumented test places a call."
+    hardware: "release-checklist.md, Phone calls"
 
   - id: CAL-02
-    symptom: With Fossify Phone the call stays behind the unlock prompt
+    symptom: "With Fossify Phone the call stays behind the unlock prompt"
     level: [H]
     coverage: hardware
     tests: []
-    note: >
-      Caused by the phone app, not by KeepAlive. On a Pixel 9 (GrapheneOS, Android 17)
-      a call that meets a window over the lock screen was tested with two windows and
-      two phone apps. With Fossify Phone 1.11.1 the unlock prompt is on top and the
-      call screen comes after going back twice, during KeepAlive's pre-warning and
-      while a clock app's alarm rings. With GrapheneOS's own phone app 23.0 the call
-      shows normally in both. The phone app's full-screen notification makes no
-      difference, allowed or refused. Linphone, Signal and Threema also show their
-      call screen during the pre-warning; WhatsApp does not. To be reported to the
-      phone app's project; whether KeepAlive should work around it is for the
-      maintainer to decide.
-    hardware: release-checklist.md, Phone calls
+    note: "Caused by the phone app, not by KeepAlive. Reported as FossifyOrg/Phone#974."
+    findings: findings.md#cal-02
+    hardware: "release-checklist.md, Phone calls"
 
   - id: CAL-03
-    symptom: After unlocking during a call the prompt covers the hang-up button
+    symptom: "After unlocking during a call the prompt covers the hang-up button"
     level: [I, H]
     coverage: partial
     tests:
-      - AreYouThereCallPauseTest > the overlay is not shown while the prompt is paused
-      - AreYouThereCallPauseTest > the full-screen prompt closes itself while the prompt is paused
-      - AreYouThereUnlockTest > an unlock during a call answers the prompt instead of bringing it back
-    hardware: release-checklist.md, Phone calls
+      - "AreYouThereCallPauseTest > the overlay is not shown while the prompt is paused"
+      - "AreYouThereCallPauseTest > the full-screen prompt closes itself while the prompt is paused"
+      - "AreYouThereUnlockTest > an unlock during a call answers the prompt instead of bringing it back"
+    hardware: "release-checklist.md, Phone calls"
 
   - id: CAL-04
-    symptom: The advice to tap "I'm OK" first is impractical
+    symptom: "The advice to tap \"I'm OK\" first is impractical"
     level: []
     coverage: n/a
     tests: []
 
   - id: CAL-05
-    symptom: In the last five minutes before the alert the prompt does not step aside for a call
+    symptom: "In the last five minutes before the alert the prompt does not step aside for a call"
     level: [H]
     coverage: partial
     tests:
-      - AreYouThereCallPauseTest > the prompt does not step aside when the alert is minutes away
-      - AreYouThereCallPauseTest > a paused prompt comes back during the call when the alert gets close
-    note: >
-      By design. A call can last longer than the time left to answer, and the alert
-      would go out from behind the call. Two cases on a phone, both with an incoming
-      call: one that arrives in the last five minutes (the prompt stays), and one that
-      is answered earlier and kept going (the prompt comes back during the call, five
-      minutes before the alert). An outgoing call needs an unlock, which answers the
-      prompt.
-    hardware: release-checklist.md, Tier 3
+      - "AreYouThereCallPauseTest > the prompt does not step aside when the alert is minutes away"
+      - "AreYouThereCallPauseTest > a paused prompt comes back during the call when the alert gets close"
+    note: "By design: the alert must not go out unseen behind a call."
+    findings: findings.md#cal-05
+    hardware: "release-checklist.md, Tier 3"
 
   - id: PST-01
-    symptom: After the alert only a normal notification is shown
+    symptom: "After the alert only a normal notification is shown"
     level: [I, H]
     coverage: none
     tests: []
-    note: Open, to be decided by the maintainer (#183).
-    hardware: release-checklist.md, After the waiting time
+    note: "Open, to be decided by the maintainer (#183)."
+    hardware: "release-checklist.md, After the waiting time"
 
   - id: SET-01
-    symptom: The permission requests do not follow one another
+    symptom: "The permission requests do not follow one another"
     level: [I, H]
     coverage: partial
     tests:
-      - MainActivityTest > Grant Permissions shows one request at a time
-      - MainActivityTest > the next request follows when the user comes back from a refused one
-      - MainActivityTest > cancelling a request moves on to the next one
-    note: Unit tests with Robolectric; the system dialogs are only seen on a phone.
-    hardware: release-checklist.md, Setup
+      - "MainActivityTest > Grant Permissions shows one request at a time"
+      - "MainActivityTest > the next request follows when the user comes back from a refused one"
+      - "MainActivityTest > cancelling a request moves on to the next one"
+    note: "Unit tests with Robolectric; the system dialogs are only seen on a phone."
+    hardware: "release-checklist.md, Setup"
 
   - id: SET-02
-    symptom: The SMS permission is only requested after the first pre-warning
+    symptom: "The SMS permission is only requested after the first pre-warning"
     level: [I, H]
     coverage: partial
     tests:
-      - SettingsActivityTest > adding a contact without the SMS permission asks for it
-      - SettingsActivityTest > turning monitoring on without the SMS permission asks for it
-      - SmsPermissionMissingTest > enabled SMS contact without the permission is missing it
-    hardware: release-checklist.md, Setup
+      - "SettingsActivityTest > adding a contact without the SMS permission asks for it"
+      - "SettingsActivityTest > turning monitoring on without the SMS permission asks for it"
+      - "SmsPermissionMissingTest > enabled SMS contact without the permission is missing it"
+    hardware: "release-checklist.md, Setup"
 
   - id: SET-03
-    symptom: Unclear what the app needs from the battery settings, and when it asks
+    symptom: "Unclear what the app needs from the battery settings, and when it asks"
     level: [I, H]
     coverage: partial
     tests:
-      - IsBackgroundRestrictedTest
-      - HibernationDialogMessageTest
-      - ImpairedStatusMessageTest > a background restriction replaces the usual status lines
-    note: >
-      The app does not ask for an exemption from battery optimisation and does not
-      need one: Android's default, "optimised", is what it runs under. It warns when
-      the battery setting is "restricted" (background activity blocked), and it asks
-      to stop Android from removing the permissions of unused apps. The request seen
-      in 1.5.3-alpha after the SMS permission was probably that one. Hardware tests
-      must run with the default setting: an exempt app is not held back by Doze.
-    hardware: release-checklist.md, Setup
+      - "IsBackgroundRestrictedTest"
+      - "HibernationDialogMessageTest"
+      - "ImpairedStatusMessageTest > a background restriction replaces the usual status lines"
+    note: "The app runs under Android's default battery setting and needs no exemption."
+    findings: findings.md#set-03
+    hardware: "release-checklist.md, Setup"
 
   - id: SET-04
-    symptom: A sideloaded app cannot get SMS and usage access until restricted settings are allowed
+    symptom: "A sideloaded app cannot get SMS and usage access until restricted settings are allowed"
     level: [H]
     coverage: hardware
     tests: []
-    note: The code has no handling of restricted settings. scripts/hw_test.py prepare sets the app-op over adb.
-    hardware: release-checklist.md, Setup
+    note: "The code has no handling of restricted settings. scripts/hw_test.py prepare sets the app-op over adb."
+    hardware: "release-checklist.md, Setup"
 
   - id: SET-05
-    symptom: Revoking SMS after setup goes unnoticed
+    symptom: "Revoking SMS after setup goes unnoticed"
     level: [I, H]
     coverage: covered
     tests:
-      - AlarmReceiverTest > revoked SMS permission with enabled contact posts a notification
-      - AlarmReceiverTest > revoked SMS permission notifies at most once per day
-      - FirstPermanentlyDeniedPermissionTest > denied without rationale is permanently denied
+      - "AlarmReceiverTest > revoked SMS permission with enabled contact posts a notification"
+      - "AlarmReceiverTest > revoked SMS permission notifies at most once per day"
+      - "FirstPermanentlyDeniedPermissionTest > denied without rationale is permanently denied"
 
   - id: CON-01
-    symptom: A second SMS contact is missing in the Settings list and cannot be removed
+    symptom: "A second SMS contact is missing in the Settings list and cannot be removed"
     level: [I]
     coverage: none
     tests: []
-    note: >
-      SettingsActivityTest checks that the contact form scrolls, not the list. The
-      fix of the test build of 30 Dec 2026 is not in this tree. Candidate for an
-      instrumented test with three contacts at a large font scale.
-    hardware: release-checklist.md, Setup
+    note: "Candidate for an instrumented test with three contacts at a large font scale."
+    findings: findings.md#con-01
+    hardware: "release-checklist.md, Setup"
 
   - id: CON-02
-    symptom: Unknown whether additional contacts receive the alert SMS
+    symptom: "Unknown whether additional contacts receive the alert SMS"
     level: [H]
     coverage: partial
     tests:
-      - AlertMessageSenderTest > every contact is texted
-      - AlertSmsRetryTest > a contact who got the text is not texted again
-      - ContactLabelTest > recipient list joins enabled contacts and skips disabled or empty ones
-    hardware: release-checklist.md, After the waiting time
+      - "AlertMessageSenderTest > every contact is texted"
+      - "AlertSmsRetryTest > a contact who got the text is not texted again"
+      - "ContactLabelTest > recipient list joins enabled contacts and skips disabled or empty ones"
+    hardware: "release-checklist.md, After the waiting time"
 
   - id: UI-01
-    symptom: In landscape the prompt is cut off and the button is nearly unreachable
+    symptom: "In landscape the prompt is cut off and the button is nearly unreachable"
     level: [I]
     coverage: covered
     tests:
-      - AreYouThereActivityTest > landscape hides the logo and app name so the button fits
-      - AreYouThereActivityTest > the prompt can scroll so the button is never cut off
+      - "AreYouThereActivityTest > landscape hides the logo and app name so the button fits"
+      - "AreYouThereActivityTest > the prompt can scroll so the button is never cut off"
 
   - id: UI-02
-    symptom: One string for singular and plural under the SMS test
+    symptom: "One string for singular and plural under the SMS test"
     level: [U]
     coverage: partial
     tests:
-      - LocaleStringParityTest > locales contain no keys missing from master
-    note: The parity test reads plurals; whether it checks the quantity forms per language is to be confirmed.
+      - "LocaleStringParityTest > locales contain no keys missing from master"
+    note: "The parity test reads plurals; whether it checks the quantity forms per language is to be confirmed."
 
   - id: UI-03
-    symptom: The hours field validates after every key press
+    symptom: "The hours field validates after every key press"
     level: [I]
     coverage: covered
     tests:
-      - SettingsActivityTest > typing a short value on the way to a valid one shows no warning
-      - SettingsActivityTest > saving a too short hours value keeps the dialog open with the limit in hours
+      - "SettingsActivityTest > typing a short value on the way to a valid one shows no warning"
+      - "SettingsActivityTest > saving a too short hours value keeps the dialog open with the limit in hours"
 
   - id: UI-04
-    symptom: Limits given in minutes and days for a field in hours
+    symptom: "Limits given in minutes and days for a field in hours"
     level: [U]
     coverage: covered
     tests:
-      - TimeInputValidationTest > 0_17 is the smallest hours value accepted, as the message says
-      - TimeInputValidationTest > the hours field gets its limits in hours
-      - TimeInputValidationTest > the minutes field gets its limits in minutes
+      - "TimeInputValidationTest > 0_17 is the smallest hours value accepted, as the message says"
+      - "TimeInputValidationTest > the hours field gets its limits in hours"
+      - "TimeInputValidationTest > the minutes field gets its limits in minutes"
 
   - id: UI-05
-    symptom: The "I'm OK" label is the smallest text and the button is red
+    symptom: "The \"I'm OK\" label is the smallest text and the button is red"
     level: [I]
     coverage: none
     tests: []
-    note: Open design question.
+    note: "Open design question."
 
   - id: SYS-01
-    symptom: Reboot during the idle time, unknown whether the prompt appears before the first unlock
+    symptom: "Reboot during the idle time, unknown whether the prompt appears before the first unlock"
     level: [H]
     coverage: partial
     tests:
-      - DoAlertCheckTest > direct boot periodic due shows notification and schedules final alarm
-      - BootBroadcastReceiverTest > LOCKED_BOOT_COMPLETED while still locked runs doAlertCheck with saved stage
-      - BootFlowInstrumentedTest > bootCompletedWithPendingDirectBootFlagAcknowledges
-    note: >
-      The receiver is driven with simulated boot intents. A real reboot is only tested
-      by hand. Two hardware cases: the pre-warning before the first unlock, and the
-      alert SMS going out before the first unlock when the waiting time runs out as
-      well. The second is the hard one, because the phone's storage is still locked.
-      It needs a SIM without a PIN lock: a locked SIM cannot send at all, which the
-      app cannot help but the user should be told (see SYS-07).
-    hardware: release-checklist.md, Reboot
+      - "DoAlertCheckTest > direct boot periodic due shows notification and schedules final alarm"
+      - "BootBroadcastReceiverTest > LOCKED_BOOT_COMPLETED while still locked runs doAlertCheck with saved stage"
+      - "BootFlowInstrumentedTest > bootCompletedWithPendingDirectBootFlagAcknowledges"
+    note: "Two cases: the pre-warning, and the alert SMS, each before the first unlock."
+    findings: findings.md#sys-01
+    hardware: "release-checklist.md, Reboot"
 
   - id: SYS-02
-    symptom: Network outage at the time of the alert
+    symptom: "Network outage at the time of the alert"
     level: [H]
     coverage: partial
     tests:
-      - AlertSmsRetryTest > a text that failed is sent again and then left alone
-      - AlertSmsRetryTest > it is retried until it goes through
-      - AlertSmsRetryTest > retries end a day after the alert
-    note: >
-      The retry of #259 is unit-tested with faked send results. Airplane mode and no
-      service are not told apart. On a phone the second needs a blockout (Faraday) bag
-      or a place known to have no reception.
-    hardware: release-checklist.md, After the waiting time
+      - "AlertSmsRetryTest > a text that failed is sent again and then left alone"
+      - "AlertSmsRetryTest > it is retried until it goes through"
+      - "AlertSmsRetryTest > retries end a day after the alert"
+    note: "Airplane mode and no service are different cases. The second needs a blockout bag."
+    findings: findings.md#sys-02
+    hardware: "release-checklist.md, After the waiting time"
 
   - id: SYS-07
-    symptom: The app does not tell the user when there is no usable SIM
+    symptom: "The app does not tell the user when there is no usable SIM"
     level: [U, H]
     coverage: none
     tests: []
-    note: >
-      Without a SIM, or with the SIM switched off, no alert SMS can go out. Someone who
-      calls over Wi-Fi with a messenger may not notice a missing SIM. SmsAlertSender has
-      the SIM check commented out, so that an alert is never held back by mistake.
-      Seen on a Pixel 6 without a SIM (test build of 30 Dec 2026, GrapheneOS, Android
-      17): the main screen says nothing about it, and there is no notification, before
-      the waiting time. After the waiting time ran out the main screen shows
-      "monitoring is not active, restart monitoring" and no new notification. The only
-      sign was one notification about a failed SMS from an earlier alert, by then 52
-      minutes old; neither the test SMS nor the new alert renewed it. Proposed: keep
-      sending regardless, warn on the main screen and by notification while the SIM is
-      not ready, and notify again for every alert that could not be sent. To be decided
-      by the maintainer.
-    hardware: release-checklist.md, After the waiting time
+    note: "Reported as keepalivedev/KeepAlive#260."
+    findings: findings.md#sys-07
+    hardware: "release-checklist.md, After the waiting time"
 
   - id: SYS-03
-    symptom: Notification cooldown ruled out as a cause
+    symptom: "Notification cooldown ruled out as a cause"
     level: []
     coverage: n/a
     tests: []
 
   - id: SYS-04
-    symptom: adb waits while GrapheneOS is locked
+    symptom: "adb waits while GrapheneOS is locked"
     level: []
     coverage: n/a
     tests: []
-    note: Tooling. release-checklist.md, Common setup.
+    note: "Tooling. release-checklist.md, Common setup."
 
   - id: SYS-05
-    symptom: A test build installs next to the normal app and sends real alerts
+    symptom: "A test build installs next to the normal app and sends real alerts"
     level: []
     coverage: n/a
     tests: []
-    note: Tooling. release-checklist.md, Common setup.
+    note: "Tooling. release-checklist.md, Common setup."
 
   - id: SYS-06
-    symptom: Test error with a wrong number
+    symptom: "Test error with a wrong number"
     level: []
     coverage: n/a
     tests: []
 
   - id: KEEP-01
-    symptom: The prompt appears over the lock screen
+    symptom: "The prompt appears over the lock screen"
     level: [U, H]
     coverage: partial
     tests:
-      - FullScreenIntentNotificationTest > no full-screen intent when the full-screen prompt setting is off
-      - AreYouThereActivityTest > message extra populates the prompt text
-      - OverlayInstrumentedTest > overlayAppearsAndDismissesWhenPermissionGranted
-    hardware: Seen in every sound case of release-checklist.md.
+      - "FullScreenIntentNotificationTest > no full-screen intent when the full-screen prompt setting is off"
+      - "AreYouThereActivityTest > message extra populates the prompt text"
+      - "OverlayInstrumentedTest > overlayAppearsAndDismissesWhenPermissionGranted"
+    hardware: "Seen in every sound case of release-checklist.md."
 
   - id: KEEP-02
-    symptom: Notice in a secondary user profile, and another profile counts as activity
+    symptom: "Notice in a secondary user profile, and another profile counts as activity"
     level: [U, H]
     coverage: covered
     tests:
-      - ImpairedStatusMessageTest > a secondary user keeps the usual status lines and gets the note beneath them
-      - DoAlertCheckTest > no usage events while another user is using the device counts as activity
-    hardware: release-checklist.md, Tier 3
+      - "ImpairedStatusMessageTest > a secondary user keeps the usual status lines and gets the note beneath them"
+      - "DoAlertCheckTest > no usage events while another user is using the device counts as activity"
+    hardware: "release-checklist.md, Tier 3"
 
   - id: KEEP-03
-    symptom: The optional label on an SMS contact works
+    symptom: "The optional label on an SMS contact works"
     level: [U]
     coverage: covered
     tests:
-      - ContactLabelTest > a label survives save and load
-      - SettingsActivityTest > adding a contact with a label saves the label
+      - "ContactLabelTest > a label survives save and load"
+      - "SettingsActivityTest > adding a contact with a label saves the label"
 
   - id: KEEP-04
-    symptom: The alarm cannot be stopped by volume keys, taps or notifications
+    symptom: "The alarm cannot be stopped by volume keys, taps or notifications"
     level: [I, H]
     coverage: none
     tests: []
-    note: See STP-01, STP-02 and SND-05.
-    hardware: release-checklist.md, Stopping the alarm
+    note: "See STP-01, STP-02 and SND-05."
+    hardware: "release-checklist.md, Stopping the alarm"
 
   - id: KEEP-05
-    symptom: The alarm sound stops when a call arrives
+    symptom: "The alarm sound stops when a call arrives"
     level: [U, H]
     coverage: partial
     tests:
-      - AreYouThereAlarmTest > a phone call stops the alarm, and the timer looks for it again after the call
-    hardware: release-checklist.md, Phone calls
+      - "AreYouThereAlarmTest > a phone call stops the alarm, and the timer looks for it again after the call"
+    hardware: "release-checklist.md, Phone calls"
