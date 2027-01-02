@@ -524,6 +524,7 @@ class Phone:
             "  steps per output, alarm stream: %s" % (parse_stream_levels(audio, "STREAM_ALARM") or "not listed"),
             "  steps per output, media stream: %s" % (parse_stream_levels(audio, "STREAM_MUSIC") or "not listed"),
             "screen:         %s" % self.lock_state(),
+            "first unlock since restart: %s" % first_unlock(self),
             "window in front: %s" % parse_front_window(windows),
             "  app behind it: %s" % parse_app_behind(windows),
             "call:           %s" % parse_call_state(registry),
@@ -711,6 +712,40 @@ def parse_sim_lock(dumpsys_phone):
     if "DISABLED" in pins or "false" in enabled:
         return "off"
     return "unknown"
+
+
+def parse_user_state(dumpsys_user, user="0"):
+    """The state Android gives for a user, e.g. "RUNNING_LOCKED", or "" when it is not found.
+
+    From "dumpsys user": the line "State: ..." that follows "UserInfo{0:...".
+    """
+    match = re.search(r"UserInfo\{%s:.*?State: (\w+)" % re.escape(user), dumpsys_user, re.S)
+    return match.group(1) if match else ""
+
+
+def parse_first_unlock(user_state, ce_available=""):
+    """Whether the phone has been unlocked since it was switched on.
+
+    "not yet (before first unlock)": the user's data is still encrypted; apps that are
+    not built for that do not run, and the SIM may wait for its PIN.
+    "done (after first unlock)": the normal state, also while the screen is locked.
+    Falls back on the property sys.user.N.ce_available, which Android sets to "true"
+    once the data is unlocked.
+    """
+    if user_state == "RUNNING_LOCKED":
+        return "not yet (before first unlock)"
+    if user_state in ("RUNNING_UNLOCKING", "RUNNING_UNLOCKED"):
+        return "done (after first unlock)"
+    if ce_available.strip() == "true":
+        return "done (after first unlock)"
+    return "unknown"
+
+
+def first_unlock(phone):
+    user = phone.shell("am", "get-current-user").strip()
+    user = user if user.isdigit() else "0"
+    return parse_first_unlock(parse_user_state(phone.shell("dumpsys", "user"), user),
+                              phone.prop("sys.user.%s.ce_available" % user))
 
 
 def sim_lock(phone):
@@ -1277,6 +1312,9 @@ def collect_raw(phone):
         "gsm.sim.state": phone.prop("gsm.sim.state"),
         # the states alone: the lines around them hold the card's numbers
         "dumpsys phone": "\n".join(re.findall(SIM_LOCK_LINES, phone.shell("dumpsys", "phone"))),
+        # the state alone: the lines around it hold the names of the phone's users
+        "user state": parse_user_state(phone.shell("dumpsys", "user")),
+        "ce_available": phone.prop("sys.user.0.ce_available"),
         "default dialer": dialer,
     }
     for op in APP_OPS:
@@ -1317,6 +1355,8 @@ def readings_from_raw(raw, package, uid):
     }
     if "dumpsys phone" in raw:        # fixtures taken before the script read the SIM lock have none
         readings["SIM lock"] = parse_sim_lock(raw["dumpsys phone"])
+    if "user state" in raw:
+        readings["first unlock"] = parse_first_unlock(raw["user state"], raw.get("ce_available", ""))
     for op in APP_OPS:
         readings["app may " + op] = appop_allowed(raw["appops app " + op], op)
     if "appops dialer USE_FULL_SCREEN_INTENT" in raw:
@@ -1419,6 +1459,7 @@ def watch_reading(phone, uid, slow):
         # these cost more adb calls and change rarely
         reading["SIM"] = sim_state(phone)
         reading["SIM lock"] = sim_lock(phone)
+        reading["first unlock"] = first_unlock(phone)
         due = next_check(phone)
         reading["next check"] = due.strftime("%H:%M") if due else (
             "scheduled" if monitoring_seems_on(phone) else "NONE scheduled: monitoring is off")

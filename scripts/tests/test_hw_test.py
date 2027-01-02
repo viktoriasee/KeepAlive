@@ -142,6 +142,18 @@ class AnswersSeenOnPhones(unittest.TestCase):
         self.assertEqual(hw.parse_sim_state("ABSENT,PIN_REQUIRED"), "locked")
         self.assertEqual(hw.parse_sim_state("LOADED"), "ready")
 
+    def test_before_and_after_first_unlock(self):
+        # the form of Android's UserManagerService dump; not yet seen from a real phone
+        dump = ("  UserInfo{0:Owner:c13} serialNo=0 isPrimary=true\n    Type: android.os.usertype.full.SYSTEM\n"
+                "    State: RUNNING_LOCKED\n  UserInfo{10:Work:1030} serialNo=10\n    State: -1\n")
+        self.assertEqual(hw.parse_user_state(dump), "RUNNING_LOCKED")
+        self.assertEqual(hw.parse_first_unlock("RUNNING_LOCKED"), "not yet (before first unlock)")
+        self.assertEqual(hw.parse_first_unlock("RUNNING_UNLOCKED"), "done (after first unlock)")
+        self.assertEqual(hw.parse_first_unlock("RUNNING_LOCKED", "true"), "not yet (before first unlock)")
+        self.assertEqual(hw.parse_first_unlock("", "true"), "done (after first unlock)")
+        self.assertEqual(hw.parse_first_unlock("", ""), "unknown")
+        self.assertEqual(hw.parse_user_state("nothing here"), "")
+
     def test_app_op_never_set_with_a_default(self):
         # Pixel 9: the answer for an access nobody ever changed
         self.assertTrue(hw.appop_allowed("No operations.\nDefault mode: allow", "RUN_ANY_IN_BACKGROUND"))
